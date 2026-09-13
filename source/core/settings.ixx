@@ -12,6 +12,8 @@ export enum Pref
 {
     PREF_SKIPINTRO,
     PREF_ANISOTROPICFILTERING,
+    PREF_FIELDOFVIEW,
+    PREF_VIEWMODELFIELDOFVIEW,
 
     COUNT,
 };
@@ -29,6 +31,8 @@ public:
         CIniReader iniReader("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(iniReader.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(iniReader.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
+        mPrefs[PREF_FIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
+        mPrefs[PREF_VIEWMODELFIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

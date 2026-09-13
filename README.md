@@ -14,6 +14,10 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Graphics
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures, which the game ships without.
 
+### Field of View
+- **Field of View** - Adjusts the base gameplay field of view.
+- **Viewmodel Field of View** - Adjusts the first-person weapon field of view without affecting the gameplay one.
+
 ### General
 - **Skip Intro** - Skips the startup logo videos.
 

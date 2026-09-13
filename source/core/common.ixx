@@ -354,8 +354,7 @@ public:
 
 private:
     // injector's scoped_unprotect has no synchronisation: two threads unprotecting the same page race,
-    // and either can reprotect under the other's memcpy. ponytail: one lock for every patch, per-page
-    // locks only if patch writes get hot.
+    // and either can reprotect under the other's memcpy. One lock covers every patch.
     static inline std::mutex mtx;
 
     injector::memory_pointer ptr;
