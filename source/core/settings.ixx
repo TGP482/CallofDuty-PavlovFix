@@ -11,6 +11,7 @@ import common;
 export enum Pref
 {
     PREF_SKIPINTRO,
+    PREF_ANISOTROPICFILTERING,
 
     COUNT,
 };
@@ -27,6 +28,7 @@ public:
     {
         CIniReader iniReader("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(iniReader.ReadInteger("General", "SkipIntro", 1), 0, 1);
+        mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(iniReader.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

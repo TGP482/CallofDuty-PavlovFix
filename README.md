@@ -1,23 +1,23 @@
 # Call of Duty Pavlov Fix
 ## Installation
-The latest version of [Far Cry 2: Jackal Fix](https://github.com/TGP482/FC2JackalFix/releases) can be found in the Releases page.
+The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/CallofDuty-PavlovFix/releases) can be found in the Releases page.
 
 ### Game Setup
-- After downloading Far Cry 2: Jackal Fix, extract the contents to your Far Cry 2 directory and overwrite all existing files when prompted.
-- You can adjust the mod settings inside the in-game options menu whilst the game is running or alternatively inside `FC2JackalFix.ini` located in the `bin\Plugins` folder.
-
-
-> [!NOTE]
-> Linux / Steam Deck will need the following command to launch the game:
-```
-WINEDLLOVERRIDES="dinput8=n,b" %command%
-```
+- After downloading Call of Duty: Pavlov Fix, extract the contents to your Call of Duty directory and overwrite all existing files when prompted.
+- You can adjust the mod settings inside `PavlovFix.ini` located in the `plugins` folder.
 
 ## Features
 
 ### Display
+- **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 
-### Jackal Fixes
+### Graphics
+- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures, which the game ships without.
+
+### General
+- **Skip Intro** - Skips the startup logo videos.
+
+### Fixes
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 
 ### Credits
