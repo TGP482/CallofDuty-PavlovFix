@@ -79,6 +79,46 @@ export inline void ApplyAndWatch(std::function<void()> fn)
     PavlovFix::onIniFileChange() += std::function<void()>(std::move(fn));
 }
 
+// Extra switches handed to the engine through GetCommandLineA. The engine applies +set lines after
+// config.cfg, so a switch added here beats whatever the config holds. Append during init only: the
+// line is frozen the first time the engine asks for it.
+static inline SafetyHookInline GetCommandLineAHook{};
+
+static inline std::string& CommandLineText()
+{
+    static std::string text;
+    return text;
+}
+
+static LPSTR WINAPI GetCommandLineA_Hook()
+{
+    // The engine keeps the pointer it was handed, so the buffer has to stop moving here.
+    static std::string frozen = CommandLineText();
+    return frozen.data();
+}
+
+export bool CommandLineHas(std::string_view name)
+{
+    const std::string_view line = CommandLineText().empty() ? GetCommandLineA() : CommandLineText();
+
+    return std::search(line.begin(), line.end(), name.begin(), name.end(),
+        [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }) != line.end();
+}
+
+export void AppendCommandLineSwitch(std::string_view switches)
+{
+    auto& text = CommandLineText();
+    if (text.empty())
+        text = GetCommandLineA();
+
+    text += ' ';
+    text += switches;
+
+    // Before the CRT startup of a Steam wrapped exe parses it, and before WinMain.
+    static std::once_flag flag;
+    std::call_once(flag, []() { GetCommandLineAHook = safetyhook::create_inline(&GetCommandLineA, GetCommandLineA_Hook); });
+}
+
 export template<class T = std::filesystem::path>
 T GetModulePath(HMODULE hModule)
 {

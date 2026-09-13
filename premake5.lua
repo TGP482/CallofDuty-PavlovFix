@@ -15,16 +15,23 @@ workspace "PavlovFix"
    targetextension ".asi"
    buildoptions { "/dxifcInlineFunctions-" }
 
-   defines { "rsc_CompanyName=\"PavlovFix\"" }
-   defines { "rsc_LegalCopyright=\"MIT license\""}
-   defines { "rsc_InternalName=\"%{prj.name}\"", "rsc_ProductName=\"%{prj.name}\"", "rsc_OriginalFilename=\"%{cfg.buildtarget.name}\"" }
-   defines { "rsc_FileDescription=\"Call of Duty Pavlov Fix\"" }
-   defines { "rsc_UpdateUrl=\"https://github.com/TGP482/CallofDuty-PavlovFix\"" }
+   -- rc.exe loses every /D from the first value that holds a space onwards, so the resource takes
+   -- these from a generated header. C++ keeps getting them as defines.
+   local rscStrings = {
+      { "CompanyName",      "PavlovFix" },
+      { "LegalCopyright",   "MIT license" },
+      { "InternalName",     "PavlovFix" },
+      { "ProductName",      "PavlovFix" },
+      { "OriginalFilename", "PavlovFix.asi" },
+      { "FileDescription",  "Call of Duty Pavlov Fix" },
+      { "UpdateUrl",        "https://github.com/TGP482/CallofDuty-PavlovFix" },
+   }
 
-   local major = os.date("%d")
-   local minor = os.date("%m")
-   local build = os.date("%Y")
-   local revision = os.date("%H") .. os.date("%M")
+   -- tonumber strips the leading zero. RC reads 09 as octal and rejects it.
+   local major = tonumber(os.date("%d"))
+   local minor = tonumber(os.date("%m"))
+   local build = tonumber(os.date("%Y"))
+   local revision = tonumber(os.date("%H") .. os.date("%M"))
 
    if _OPTIONS["with-version"] then
       local t = {}
@@ -54,13 +61,30 @@ workspace "PavlovFix"
       productVersion = productVersion .. "-" .. githash
    end
 
-   defines { "rsc_FileVersion_MAJOR=" .. major }
-   defines { "rsc_FileVersion_MINOR=" .. minor }
-   defines { "rsc_FileVersion_BUILD=" .. build }
-   defines { "rsc_FileVersion_REVISION=" .. revision }
-   defines { "rsc_FileVersion=\"" .. major .. "." .. minor .. "." .. build .. "\"" }
-   defines { "rsc_ProductVersion=\"" .. productVersion .. "\"" }
-   defines { "rsc_GitSHA1=\"" .. githash .. "\"" }
+   table.insert(rscStrings, { "FileVersion", major .. "." .. minor .. "." .. build })
+   table.insert(rscStrings, { "ProductVersion", productVersion })
+   table.insert(rscStrings, { "GitSHA1", githash })
+
+   local rscNumbers = {
+      { "FileVersion_MAJOR", major },
+      { "FileVersion_MINOR", minor },
+      { "FileVersion_BUILD", build },
+      { "FileVersion_REVISION", revision },
+   }
+
+   local header = { "#pragma once" }
+   for _, kv in ipairs(rscStrings) do
+      defines { "rsc_" .. kv[1] .. "=\"" .. kv[2] .. "\"" }
+      table.insert(header, "#undef rsc_" .. kv[1])
+      table.insert(header, "#define rsc_" .. kv[1] .. " \"" .. kv[2] .. "\"")
+   end
+   for _, kv in ipairs(rscNumbers) do
+      defines { "rsc_" .. kv[1] .. "=" .. kv[2] }
+      table.insert(header, "#undef rsc_" .. kv[1])
+      table.insert(header, "#define rsc_" .. kv[1] .. " " .. kv[2])
+   end
+   io.writefile("source/resources/VersionDefs.h", table.concat(header, "\n") .. "\n")
+
    defines { "rsc_GitSHA1W=L\"" .. githash .. "\"" }
    defines { "rsc_Version=\"" .. szVersion .. "\"" }
    defines { "rsc_VersionW=L\"" .. szVersion .. "\"" }

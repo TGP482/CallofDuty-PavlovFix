@@ -344,3 +344,4 @@ data/update/platform/textures/*.wtd
 !data/bin/
 !data/bin/**
 /source/jackalfixmenu.ixx
+source/resources/VersionDefs.h
