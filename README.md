@@ -12,18 +12,19 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 
 ### Graphics
-- **MSAA** - Adds 2x to 8x multisample anti aliasing.
+- **MSAA** - Added 2x to 8x multisample anti aliasing.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
-- **Viewmodel Field of View** - Adjusts the first-person weapon field of view without affecting the gameplay one.
+- **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
 
 ### Fixes
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
+- Fixed an issue where the game rendered at half brightness.
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)

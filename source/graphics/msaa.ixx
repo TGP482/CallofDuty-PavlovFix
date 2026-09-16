@@ -20,7 +20,6 @@ static constexpr int32_t nStencilBits   = 0x2023;
 static constexpr int32_t nTypeRGBA      = 0x202B;
 static constexpr int32_t nSampleBuffers = 0x2041;
 static constexpr int32_t nSampleCount   = 0x2042;
-static constexpr uint32_t nGlSamples    = 0x80A9;
 
 namespace ui
 {
@@ -30,7 +29,6 @@ namespace ui
 }
 
 using fnChoosePixelFormatARB = BOOL(WINAPI*)(HDC, const int32_t*, const FLOAT*, UINT, int32_t*, UINT*);
-using fnGetIntegerv = void(__stdcall*)(uint32_t, int32_t*);
 using fnCmdExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static SafetyHookInline GdiSetPixelFormatHook{};
@@ -142,17 +140,10 @@ static BOOL WINAPI WglSetPixelFormat_Hook(HDC hDC, int32_t nFormat, const PIXELF
     return WglSetPixelFormatHook.stdcall<BOOL>(hDC, Substitute(hDC, nFormat, pfd), pfd);
 }
 
-static int32_t ActiveSamples()
-{
-    int32_t nSamples = 0;
-    if (const auto fnGet = reinterpret_cast<fnGetIntegerv>(GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "glGetIntegerv")))
-        fnGet(nGlSamples, &nSamples);
-    return nSamples;
-}
-
 // The asi loads after the renderer, so the window already has its format and only vid_restart rebuilds
-// it through the hooks above. Cmd_ExecuteText is a vm trap, valid only inside a ui call, and menu
-// parsing is the first one at boot. The hook object is leaked on purpose, the image it patched is gone.
+// it through the hooks above. Runs whatever the setting is, so the launch state is the same either way.
+// Cmd_ExecuteText is a vm trap, valid only inside a ui call, and menu parsing is the first one at boot.
+// The hook object is leaked on purpose, the image it patched is gone.
 static void __cdecl ItemParseCvarFloatList_Hook(void* pItem)
 {
     pItemParseHook->ccall<void>(pItem);
@@ -162,9 +153,7 @@ static void __cdecl ItemParseCvarFloatList_Hook(void* pItem)
         return;
     bDone = true;
 
-    const auto nSamples = ActiveSamples();
-    if (nMSAA >= 2 ? nSamples < 2 : nSamples > 0)
-        reinterpret_cast<fnCmdExecuteText>(nExecuteText)(ui::nExecAppend, "vid_restart\n");
+    reinterpret_cast<fnCmdExecuteText>(nExecuteText)(ui::nExecAppend, "vid_restart\n");
 }
 
 static void WaitForUI()
