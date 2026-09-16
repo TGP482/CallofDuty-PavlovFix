@@ -38,8 +38,11 @@ static uintptr_t nCgameBase = 0;
 static float* pFovCvar = nullptr;
 static float(__cdecl* CalcFov)() = nullptr;
 static bool bWantGunFov = false;
-static SafetyHookMid CalcFovHook{};
-static SafetyHookMid SubmitHook{};
+// cgame is reloaded at a new base every map and every vid_restart, and a hook that is destroyed
+// writes its saved bytes back to the address it patched, which by then belongs to whatever the
+// engine allocated in the freed range. These are abandoned instead of destroyed.
+static SafetyHookMid* pCalcFovHook = nullptr;
+static SafetyHookMid* pSubmitHook = nullptr;
 
 static uint8_t* FindInModule(HMODULE hModule, const uint8_t* pBytes, const char* szMask, size_t nLength)
 {
@@ -102,27 +105,11 @@ static void ScaleAcrossView(float* pVec, const float* pRight, const float* pUp, 
         pVec[i] += (fScale - 1.0f) * (fRight * pRight[i] + fUp * pUp[i]);
 }
 
-static void LogEntity(std::string_view szWhich, uintptr_t nEntity, float fScale)
-{
-    const auto* pAxis = reinterpret_cast<const float*>(nEntity + cgame::nEntAxis);
-    const auto* pOrigin = reinterpret_cast<const float*>(nEntity + cgame::nEntOrigin);
-
-    LogInfo("Fov: {} scale {:.3f} type {} fx {:#x} origin {:.2f} {:.2f} {:.2f} right {:.3f} {:.3f} {:.3f}", szWhich, fScale,
-        *reinterpret_cast<const int32_t*>(nEntity), *reinterpret_cast<const int32_t*>(nEntity + 4),
-        pOrigin[0], pOrigin[1], pOrigin[2], pAxis[3], pAxis[4], pAxis[5]);
-}
-
 // Built fresh on the stack every call, so scaling it never compounds.
 static void SubmitWeapon_Hook(SafetyHookContext& ctx)
 {
     const float fScale = Scale();
     const uintptr_t nEntity = ctx.esp + cgame::nWeaponStackSlot;
-
-    static int32_t nLogged = 0;
-    const bool bLog = nLogged++ < 1;
-
-    if (bLog)
-        LogEntity("before", nEntity, fScale);
 
     if (fScale != 1.0f)
     {
@@ -144,9 +131,6 @@ static void SubmitWeapon_Hook(SafetyHookContext& ctx)
 
         *reinterpret_cast<int32_t*>(nEntity + cgame::nEntScaledAxes) = 1;
     }
-
-    if (bLog)
-        LogEntity("after", nEntity, fScale);
 }
 
 class FieldOfView
@@ -177,14 +161,12 @@ public:
                 pFovCvar = *reinterpret_cast<float**>(pCalcFov + 3);
                 CalcFov = reinterpret_cast<float(__cdecl*)()>(pCalcFov);
 
-                // cgame reloads per map, so far always at the same base. A moved base would have the old
-                // hooks restore into the new one.
-                CalcFovHook = safetyhook::create_mid(pCalcFov, CalcFov_Hook);
-                SubmitHook = safetyhook::create_mid(pSubmit, SubmitWeapon_Hook);
+                pCalcFovHook = new SafetyHookMid(safetyhook::create_mid(pCalcFov, CalcFov_Hook));
+                pSubmitHook = new SafetyHookMid(safetyhook::create_mid(pSubmit, SubmitWeapon_Hook));
 
                 LogInfo("Fov: {:g} gameplay, {:g} viewmodel, CG_CalcFov {} cvar {} weapon {}, hooks {} {}",
                     fFieldOfView, fViewmodelFieldOfView, static_cast<void*>(pCalcFov), static_cast<void*>(pFovCvar),
-                    static_cast<void*>(pSubmit), CalcFovHook.enabled(), SubmitHook.enabled());
+                    static_cast<void*>(pSubmit), pCalcFovHook->enabled(), pSubmitHook->enabled());
             });
         };
     }

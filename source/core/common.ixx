@@ -258,17 +258,20 @@ private:
         }
     };
 
-    static inline std::map<std::wstring, std::function<void()>, Comparator>& GetOnModuleLoadCallbackList()
+    // A multimap because more than one module waits on the same dll, and map::emplace keeps the
+    // first entry for a key and silently drops the rest.
+    static inline std::multimap<std::wstring, std::function<void()>, Comparator>& GetOnModuleLoadCallbackList()
     {
-        static std::map<std::wstring, std::function<void()>, Comparator> onModuleLoad;
+        static std::multimap<std::wstring, std::function<void()>, Comparator> onModuleLoad;
         return onModuleLoad;
     }
 
     static inline void invokeOnModuleLoad(std::wstring_view module_name)
     {
         auto& list = GetOnModuleLoadCallbackList();
-        auto it = list.find(module_name.data());
-        if (it != list.end())
+        const auto range = list.equal_range(module_name.data());
+
+        for (auto it = range.first; it != range.second; ++it)
             it->second();
     }
 

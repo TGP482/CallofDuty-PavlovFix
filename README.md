@@ -23,6 +23,9 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Skip Intro** - Skips the startup logo videos.
 
 ### Fixes
+- Fixed the stretched HUD above 4:3. HUD elements keep their shape and stay on the screen edge they belong to.
+- Fixed the stretched menus and loading screens above 4:3, they now scale at 4:3.
+- Fixed an issue where the weapon crosshair didn't scale properly with resolution.
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 - Fixed an issue where the game rendered at half brightness.
 

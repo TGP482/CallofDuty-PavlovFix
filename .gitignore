@@ -345,3 +345,6 @@ data/update/platform/textures/*.wtd
 !data/bin/**
 /source/jackalfixmenu.ixx
 source/resources/VersionDefs.h
+
+# Left behind when the folder sync replaces a file another program still has open
+.fuse_hidden*
