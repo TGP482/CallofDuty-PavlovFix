@@ -19,6 +19,9 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
 
+### Input
+- **Raw Mouse Input** - Aiming reads the mouse directly.
+
 ### Controller
 - **Controller Support** - Added full XInput controller support, which the PC release never had.
 - **Stick Layout** - Default or southpaw.
