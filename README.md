@@ -19,8 +19,18 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
 
+### Controller
+- **Controller Support** - Added full XInput controller support, which the PC release never had.
+- **Stick Layout** - Default or southpaw.
+- **Button Layout** - Default, or the triggers and stick clicks swapped with each other.
+- **Look Sensitivity** - Pad look speed on a 1 to 10 scale, separate from the mouse sensitivity.
+- **Invert Axis** - Inverts pad look on either axis independently.
+- **Vibration** - Rumble when firing, melee or taking damage.
+- **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights.
+
 ### General
 - **Skip Intro** - Skips the startup logo videos.
+- **Alt+F4** - Added the ability to close the game via Alt+F4.
 
 ### Fixes
 - Fixed the stretched HUD above 4:3. HUD elements keep their shape and stay on the screen edge they belong to.

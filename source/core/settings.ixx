@@ -15,6 +15,13 @@ export enum Pref
     PREF_MSAA,
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
+    PREF_STICKLAYOUT,
+    PREF_BUTTONLAYOUT,
+    PREF_LOOKSENSITIVITY,
+    PREF_INVERTXAXIS,
+    PREF_INVERTYAXIS,
+    PREF_VIBRATION,
+    PREF_AIMASSIST,
 
     COUNT,
 };
@@ -35,6 +42,13 @@ public:
         mPrefs[PREF_MSAA] = std::clamp(iniReader.ReadInteger("Graphics", "MSAA", 4), 0, 8);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
+        mPrefs[PREF_STICKLAYOUT] = std::clamp(iniReader.ReadInteger("Controller", "StickLayout", 0), 0, 1);
+        mPrefs[PREF_BUTTONLAYOUT] = std::clamp(iniReader.ReadInteger("Controller", "ButtonLayout", 0), 0, 1);
+        mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(iniReader.ReadFloat("Controller", "LookSensitivity", 5.0f), 1.0f, 10.0f);
+        mPrefs[PREF_INVERTXAXIS] = std::clamp(iniReader.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
+        mPrefs[PREF_INVERTYAXIS] = std::clamp(iniReader.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
+        mPrefs[PREF_VIBRATION] = std::clamp(iniReader.ReadInteger("Controller", "Vibration", 1), 0, 1);
+        mPrefs[PREF_AIMASSIST] = std::clamp(iniReader.ReadInteger("Controller", "AimAssist", 1), 0, 1);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()
