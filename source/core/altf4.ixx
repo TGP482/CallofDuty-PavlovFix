@@ -6,6 +6,7 @@ module;
 export module altf4;
 
 import common;
+import controller;
 
 // The engine takes WM_SYSKEYDOWN for its own input and never lets DefWindowProc turn Alt+F4 into a
 // close, so the key is dead. A low level keyboard hook sees it whatever the engine does with the
@@ -43,6 +44,9 @@ static LRESULT CALLBACK KeyProc(int nCode, WPARAM wParam, LPARAM lParam)
     if (nCode == HC_ACTION && (wParam == WM_SYSKEYDOWN || wParam == WM_KEYDOWN))
     {
         const auto* pKey = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
+
+        if (IsForeground())
+            SetPadActive(false);
 
         if (pKey->vkCode == VK_F4 && ((pKey->flags & LLKHF_ALTDOWN) || (GetAsyncKeyState(VK_MENU) & 0x8000)) && IsForeground())
         {

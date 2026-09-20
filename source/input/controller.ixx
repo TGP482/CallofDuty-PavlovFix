@@ -165,6 +165,14 @@ static std::atomic<bool> bInvertX = false;
 static std::atomic<bool> bInvertY = false;
 static std::atomic<bool> bVibration = true;
 
+// Last device touched. Mouse and keyboard clear it.
+static std::atomic<bool> bPadActive = false;
+
+export void SetPadActive(bool bActive)
+{
+    bPadActive = bActive;
+}
+
 // Written by the tick, read by the usercmd hook on the same thread.
 static float fMoveForward = 0.0f;
 static float fMoveRight = 0.0f;
@@ -201,7 +209,7 @@ static bool CanRumble()
 
 static void Rumble(float fLeft, float fRight, uint32_t nMilliseconds)
 {
-    if (!bVibration || !CanRumble())
+    if (!bVibration || !bPadActive || !CanRumble())
         return;
 
     nRumbleUntil = GetTickCount64() + nMilliseconds;
@@ -283,6 +291,9 @@ static void PadThread()
         Sleep(8);
 
         const auto state = ReadPad();
+        if (state.nButtons || state.fLeftX || state.fLeftY || state.fRightX || state.fRightY)
+            bPadActive = true;
+
         {
             std::scoped_lock lock(mutexPad);
             padShared = state;
@@ -778,7 +789,8 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     const auto pAngles = reinterpret_cast<float*>(engine::nViewAngles);
     const auto fDelta = *reinterpret_cast<int32_t*>(engine::nFrameTime) * 0.001f;
 
-    AimAssistFrame(fDelta, fLookX, bAdsHeld);
+    // Zero delta gives a neutral result, so the mouse gets no assist.
+    AimAssistFrame(bPadActive ? fDelta : 0.0f, fLookX, bAdsHeld);
     const auto& assist = AimAssistResult();
 
     pAngles[1] += assist.fYawAdjust * fDelta + assist.fYawSnap;

@@ -7,6 +7,7 @@ module;
 export module rawmouse;
 
 import common;
+import controller;
 
 // IN_MouseMove turns the view from GetCursorPos deltas, so pointer acceleration and the pointer
 // speed slider sit between the mouse and the aim, and a fast flick clamps at the screen edge. The
@@ -65,11 +66,16 @@ static LRESULT CALLBACK WndProc(HWND hWindow, UINT nMessage, WPARAM wParam, LPAR
         UINT nSize = sizeof(input);
 
         if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &input, &nSize, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1)
-            && input.header.dwType == RIM_TYPEMOUSE
-            && (input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
+            && input.header.dwType == RIM_TYPEMOUSE)
         {
-            nAccumX += input.data.mouse.lLastX;
-            nAccumY += input.data.mouse.lLastY;
+            if ((input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
+            {
+                nAccumX += input.data.mouse.lLastX;
+                nAccumY += input.data.mouse.lLastY;
+            }
+
+            if (input.data.mouse.lLastX || input.data.mouse.lLastY || input.data.mouse.usButtonFlags)
+                SetPadActive(false);
         }
     }
 
