@@ -31,10 +31,34 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ccb0aa26-de28-468d-8e69-3e881c3ba54d"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/cf91bcc1-2c56-4496-a0e5-80737ca88bee"></td>
+    </tr>
+    <tr>
+      <td align="center">Off</td>
+      <td align="center">On</td>
+    </tr>
+  </table>
+</div>
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/3520e25e-5c92-47a9-bf39-68ed74303837"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/19e00a93-90b2-489e-af1d-83575c84e57c"></td>
+    </tr>
+    <tr>
+      <td align="center">80°</td>
+      <td align="center">120°</td>
+    </tr>
+  </table>
+</div>
 
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
