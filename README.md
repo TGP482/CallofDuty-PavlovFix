@@ -16,6 +16,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
+- **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
