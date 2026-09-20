@@ -14,6 +14,7 @@ export enum Pref
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
     PREF_XBOX360GAMMA,
+    PREF_DRAWDISTANCE,
     PREF_MAXFRAMERATE,
     PREF_CONSOLEHUD,
     PREF_HITINDICATOR,
@@ -46,6 +47,7 @@ public:
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(iniReader.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
         mPrefs[PREF_MSAA] = std::clamp(iniReader.ReadInteger("Graphics", "MSAA", 4), 0, 8);
         mPrefs[PREF_XBOX360GAMMA] = std::clamp(iniReader.ReadInteger("Graphics", "Xbox360Gamma", 0), 0, 1);
+        mPrefs[PREF_DRAWDISTANCE] = std::clamp(iniReader.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(iniReader.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_CONSOLEHUD] = std::clamp(iniReader.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_HITINDICATOR] = std::clamp(iniReader.ReadInteger("Display", "HitIndicator", 1), 0, 1);

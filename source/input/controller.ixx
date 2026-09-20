@@ -436,16 +436,17 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
             Exec(action.szRelease);
     }
 
-    // B lowers one stance per tap and drops straight to prone when it is held, like the console sheet.
+    // B toggles crouch per tap and drops straight to prone when it is held, like the console sheet.
+    // Held prone sets cl_stance itself, since goprone now toggles.
     if (nPressed & (1 << BTN_B))
     {
-        Exec("lowerstance\n");
+        Exec("togglecrouch\n");
         nCrouchPressedAt = nNow;
         bWentProne = false;
     }
     else if ((nButtons & (1 << BTN_B)) && !bWentProne && nNow - nCrouchPressedAt >= nProneHoldMilliseconds)
     {
-        Exec("goprone\n");
+        Exec("set cl_stance 2\n");
         bWentProne = true;
     }
 

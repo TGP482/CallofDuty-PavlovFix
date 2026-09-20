@@ -25,6 +25,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
+- **Stance Toggles** - The crouch and prone keys also leave their stance, instead of standing up with the jump key only.
 
 ### Controller
 - **Controller Support** - Added full XInput controller support, which the PC release never had.
