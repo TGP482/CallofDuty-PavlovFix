@@ -1,0 +1,53 @@
+module;
+
+#include <common.hxx>
+#include <cstring>
+
+export module hitindicator;
+
+import common;
+import settings;
+import logging;
+
+namespace cgame
+{
+    // CG_DrawDamageDirection, draws hudHitDirection toward each recent attacker.
+    constexpr uintptr_t nDrawDamageDirection = 0x000109A0;
+    constexpr uint8_t bDrawDamageDirection[] = { 0x83, 0xEC, 0x3C, 0xA1 };
+}
+
+static bool bHitIndicator = true;
+// cgame reloads at a new base every map, a destroyed hook would write into freed memory.
+static SafetyHookInline* pDrawHook = nullptr;
+
+static void __cdecl DrawDamageDirection_Hook()
+{
+    if (bHitIndicator)
+        pDrawHook->ccall<void>();
+}
+
+class HitIndicator
+{
+public:
+    HitIndicator()
+    {
+        PavlovFix::onInitEvent() += []()
+        {
+            BindBool(bHitIndicator, PREF_HITINDICATOR);
+
+            CallbackHandler::RegisterCallback(L"cgamex86.dll", []()
+            {
+                const auto nCgame = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"cgamex86.dll"));
+                if (!nCgame)
+                    return;
+
+                const auto nDraw = nCgame + cgame::nDrawDamageDirection;
+                if (std::memcmp(reinterpret_cast<void*>(nDraw), cgame::bDrawDamageDirection, sizeof(cgame::bDrawDamageDirection)) != 0)
+                    return LogWarn("HitIndicator: CG_DrawDamageDirection not found");
+
+                pDrawHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nDraw), DrawDamageDirection_Hook));
+                LogInfo("HitIndicator: {}, hook {}", bHitIndicator ? "shown" : "hidden", pDrawHook->enabled());
+            });
+        };
+    }
+} HitIndicator;

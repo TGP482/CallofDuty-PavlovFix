@@ -12,6 +12,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
+- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
@@ -45,6 +46,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 - Fixed an issue where the game rendered at half brightness.
 - Fixed an issue where HDR was disabled when launching the game.
+- Fixed an issue where taking a screenshot at high resolutions failed with a Hunk_AllocateTempMemory error.
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
