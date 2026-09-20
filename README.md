@@ -12,16 +12,53 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ce3952ef-4f62-4008-9a29-86c5085c5032"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/c5bec753-8c54-4002-9c52-1f47fcfdd7d2"></td>
+    </tr>
+    <tr>
+      <td align="center">Before</td>
+      <td align="center">After</td>
+    </tr>
+  </table>
+</div>
+
 - **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ccb0aa26-de28-468d-8e69-3e881c3ba54d"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/cf91bcc1-2c56-4496-a0e5-80737ca88bee"></td>
+    </tr>
+    <tr>
+      <td align="center">Off</td>
+      <td align="center">On</td>
+    </tr>
+  </table>
+</div>
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/3520e25e-5c92-47a9-bf39-68ed74303837"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/19e00a93-90b2-489e-af1d-83575c84e57c"></td>
+    </tr>
+    <tr>
+      <td align="center">80°</td>
+      <td align="center">120°</td>
+    </tr>
+  </table>
+</div>
 
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
