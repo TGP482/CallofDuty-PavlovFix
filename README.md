@@ -12,6 +12,19 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ce3952ef-4f62-4008-9a29-86c5085c5032"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/c5bec753-8c54-4002-9c52-1f47fcfdd7d2"></td>
+    </tr>
+    <tr>
+      <td align="center">Before</td>
+      <td align="center">After</td>
+    </tr>
+  </table>
+</div>
+
 - **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
