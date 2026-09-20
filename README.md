@@ -10,6 +10,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Display
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
+- **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
@@ -41,6 +42,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - Fixed an issue where the weapon crosshair didn't scale properly with resolution.
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 - Fixed an issue where the game rendered at half brightness.
+- Fixed an issue where HDR was disabled when launching the game.
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
