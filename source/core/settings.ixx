@@ -14,6 +14,7 @@ export enum Pref
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
     PREF_MAXFRAMERATE,
+    PREF_CONSOLEHUD,
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
     PREF_STICKLAYOUT,
@@ -42,6 +43,7 @@ public:
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(iniReader.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
         mPrefs[PREF_MSAA] = std::clamp(iniReader.ReadInteger("Graphics", "MSAA", 4), 0, 8);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(iniReader.ReadInteger("Display", "MaxFrameRate", 1), 0);
+        mPrefs[PREF_CONSOLEHUD] = std::clamp(iniReader.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(iniReader.ReadInteger("Controller", "StickLayout", 0), 0, 1);

@@ -11,6 +11,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Display
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
+- **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.

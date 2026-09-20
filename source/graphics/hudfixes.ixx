@@ -10,6 +10,7 @@ module;
 export module hudfixes;
 
 import common;
+import settings;
 import logging;
 
 // Every 2D element is authored in a 640x480 space that the engine stretches over the whole
@@ -49,6 +50,7 @@ namespace engine
     constexpr intptr_t nMessageWindow = 0x1C;
     constexpr intptr_t nBoldWindow    = 0x1D;
     constexpr intptr_t nMiniConsole   = 0x1E;
+    constexpr intptr_t nSubtitleWindow = 0x1F;
 
     constexpr intptr_t nUiMouseEvent = 4;
 
@@ -91,7 +93,62 @@ namespace engine
     // The closing setcolor, which every path that drew anything reaches.
     constexpr uintptr_t nCrosshairEnd = 0x1064C;
     constexpr uint8_t bCrosshairEnd[] = { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 };
+
+    // Menu_Paint, menu in ecx, and Menu_UpdatePosition, menu in esi.
+    constexpr uintptr_t nMenuPaint = 0x3B710;
+    constexpr uint8_t bMenuPaint[] = { 0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x85, 0xF6 };
+    constexpr uintptr_t nMenuUpdatePosition = 0x34670;
+    constexpr uint8_t bMenuUpdatePosition[] = { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A };
+
+    constexpr uintptr_t nMenus = 0x246380;
+    constexpr uintptr_t nMenuCount = 0xCEB20;
+    constexpr uintptr_t nMenuSize = 0x910;
+    constexpr uintptr_t nMenuItemCount = 0xC0;
+    constexpr uintptr_t nMenuItems = 0x510;
+    constexpr uintptr_t nWindowName = 0x20;
+    constexpr uintptr_t nItemTextScale = 0xE0;
+
+    // cg_hudCompassSize value, which every compass ownerdraw scales by.
+    constexpr uintptr_t nCompassSize = 0x12A948;
 }
+
+// Xbox 360 hud.menu layout, pc values beside it. The 360 stretches its 640x480 layout over 16:9 and
+// draws the compass and stance icon 1.2x taller. Here sizes stay uniform and each element keeps the
+// 360's margin to the edge it hangs off; centred ones keep their offset from the centre.
+struct HudLayout
+{
+    const char* szMenu;
+    float fX, fY;
+    float fConsoleX, fConsoleY;
+    float fScale;
+    const char* szTextItem;
+    float fTextScale, fConsoleTextScale;
+};
+
+static constexpr float fConsoleCompassScale = 1.2f;
+
+static constexpr HudLayout aHudLayout[] =
+{
+    { "Cursorhints", 300.0f, 325.0f, 300.0f, 280.0f, 1.0f, "", 0.21f, 0.3f },
+    { "stance", 100.0f, 434.375f, 140.0f, 379.375f, 1.2f, "", 0.21f, 0.3f },
+    { "tankstatus", 100.0f, 434.375f, 140.0f, 394.375f, 1.0f, nullptr, 0.0f, 0.0f },
+    { "weaponinfo", 0.0f, 420.375f, -53.0f, 365.375f, 1.0f, "ammotex", 0.21f, 0.325f },
+    { "Health", 488.0f, 460.0f, 435.0f, 405.0f, 1.0f, nullptr, 0.0f, 0.0f },
+    { "Compass", -25.0f, 345.0f, 15.0f, 290.0f, 1.0f, nullptr, 0.0f, 0.0f },
+};
+
+static constexpr float fConsoleStretch = 4.0f / 3.0f;
+
+// cg_hudCompassSize scales the compass about this point.
+static constexpr float fCompassAnchorX = -25.0f;
+static constexpr float fCompassAnchorY = 345.0f;
+static constexpr float fCompassSizeUnits = 160.0f;
+
+// 360 message window at 50 stretched, 60 higher than the pc; subtitles at 142,365 against 135,425.
+static constexpr intptr_t nConsoleMessageX = 67;
+static constexpr intptr_t nConsoleMessageRaise = 60;
+static constexpr intptr_t nConsoleSubtitleX = 142;
+static constexpr intptr_t nConsoleSubtitleY = 365;
 
 static constexpr float fVirtualWidth = 640.0f;
 static constexpr float fVirtualHeight = 480.0f;
@@ -105,6 +162,9 @@ static uintptr_t nCgameBase = 0;
 
 static int32_t nHudDepth = 0;
 static int32_t nCrosshairDepth = 0;
+
+static bool bConsoleHud = false;
+static float fCompassSize = 1.0f;
 
 
 static SafetyHookMid SetGL2DHook{};
@@ -120,6 +180,7 @@ static SafetyHookInline* pHudElementsHook = nullptr;
 // the freed range. These are abandoned instead of destroyed, a few bytes per resolution change.
 static SafetyHookMid* pObjectivesBeginHook = nullptr;
 static SafetyHookMid* pObjectivesEndHook = nullptr;
+static SafetyHookMid* pMenuEntryHook = nullptr;
 
 static bool IsWide()
 {
@@ -372,11 +433,168 @@ static void UiMain_Hook(SafetyHookContext& ctx)
 // picture and text alike, so an element and its backdrop always move together. Overlays like the
 // sniper scope are one texture split into tiles drawn side by side, and moving a tile on its own
 // tears the picture apart, so everything outside these keeps the centred 4:3 layout.
+static void UpdatePosition(uintptr_t nMenu)
+{
+    const auto pUpdate = nCgameBase + engine::nMenuUpdatePosition;
+    __asm
+    {
+        push esi
+        mov esi, nMenu
+        call pUpdate
+        pop esi
+    }
+}
+
+static const HudLayout* FindLayout(uintptr_t nWindow)
+{
+    const auto* szName = *reinterpret_cast<const char**>(nWindow + engine::nWindowName);
+    if (!szName)
+        return nullptr;
+
+    for (const auto& layout : aHudLayout)
+        if (!std::strcmp(szName, layout.szMenu))
+            return &layout;
+
+    return nullptr;
+}
+
+static float Stretched(float fX, int32_t nSide)
+{
+    if (nSide < 0)
+        return fX * fConsoleStretch;
+    if (nSide > 0)
+        return fVirtualWidth - (fVirtualWidth - fX) * fConsoleStretch;
+    return fVirtualWidth * 0.5f + (fX - fVirtualWidth * 0.5f) * fConsoleStretch;
+}
+
+static int32_t Side(float fLeft, float fRight)
+{
+    if (fRight <= fVirtualWidth * 0.5f)
+        return -1;
+    if (fLeft >= fVirtualWidth * 0.5f)
+        return 1;
+    return 0;
+}
+
+// The compass is moved as one piece, its origin solved back through the size scale.
+static void PlaceCompass(float* pRect)
+{
+    const float fSize = fCompassSize * fConsoleCompassScale;
+    const float fLeft = Stretched(pRect[0], -1);
+
+    pRect[0] = (fLeft - fCompassAnchorX) / fSize + fCompassAnchorX;
+    pRect[1] = (pRect[1] - fCompassAnchorY + (fSize - 1.0f) * fCompassSizeUnits) / fSize + fCompassAnchorY;
+}
+
+// Items hanging off the same edge move together so a backdrop and its text stay stacked.
+static void PlaceItems(uintptr_t nMenu, float fScale)
+{
+    const auto nItems = *reinterpret_cast<int32_t*>(nMenu + engine::nMenuItemCount);
+    const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + engine::nMenuItems);
+
+    float fMin[3] = { fVirtualWidth, fVirtualWidth, fVirtualWidth };
+    float fMax[3] = { 0.0f, 0.0f, 0.0f };
+
+    for (int32_t j = 0; j < nItems; ++j)
+    {
+        if (!pItems[j])
+            continue;
+
+        const auto* pItem = reinterpret_cast<float*>(pItems[j]);
+        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]) + 1;
+        fMin[nSide] = (std::min)(fMin[nSide], pItem[0]);
+        fMax[nSide] = (std::max)(fMax[nSide], pItem[0] + pItem[2]);
+    }
+
+    for (int32_t j = 0; j < nItems; ++j)
+    {
+        if (!pItems[j])
+            continue;
+
+        auto* pItem = reinterpret_cast<float*>(pItems[j]);
+        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]);
+
+        float fAnchor = (fMin[nSide + 1] + fMax[nSide + 1]) * 0.5f;
+        if (nSide < 0)
+            fAnchor = fMin[0];
+        else if (nSide > 0)
+            fAnchor = fMax[2];
+
+        const float fGrow = pItem[2] * (fScale - 1.0f);
+        pItem[0] += Stretched(fAnchor, nSide) - fAnchor - fGrow * (nSide + 1) * 0.5f;
+        pItem[2] *= fScale;
+        pItem[3] *= fScale;
+    }
+}
+
+static void ApplyHudLayout()
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + engine::nMenuCount);
+
+    for (int32_t i = 0; i < nCount; ++i)
+    {
+        const auto nMenu = nCgameBase + engine::nMenus + i * engine::nMenuSize;
+        const auto* pLayout = FindLayout(nMenu);
+        if (!pLayout)
+            continue;
+
+        const bool bCompass = !std::strcmp(pLayout->szMenu, "Compass");
+
+        auto* pRect = reinterpret_cast<float*>(nMenu);
+        pRect[0] = bConsoleHud ? pLayout->fConsoleX : pLayout->fX;
+        pRect[1] = bConsoleHud ? pLayout->fConsoleY : pLayout->fY;
+
+        if (bConsoleHud && bCompass)
+            PlaceCompass(pRect);
+
+        UpdatePosition(nMenu);
+
+        if (bConsoleHud && !bCompass)
+            PlaceItems(nMenu, pLayout->fScale);
+
+        if (!pLayout->szTextItem)
+            continue;
+
+        const auto nItems = *reinterpret_cast<int32_t*>(nMenu + engine::nMenuItemCount);
+        const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + engine::nMenuItems);
+
+        for (int32_t j = 0; j < nItems; ++j)
+        {
+            if (!pItems[j])
+                continue;
+
+            const auto* szItem = *reinterpret_cast<const char**>(pItems[j] + engine::nWindowName);
+            if (*pLayout->szTextItem && (!szItem || std::strcmp(szItem, pLayout->szTextItem)))
+                continue;
+
+            *reinterpret_cast<float*>(pItems[j] + engine::nItemTextScale) = bConsoleHud ? pLayout->fConsoleTextScale : pLayout->fTextScale;
+        }
+    }
+}
+
+static void MenuEntry_Hook(SafetyHookContext& ctx)
+{
+    if (!nHudDepth || !ctx.ecx)
+        return;
+
+    const auto* pLayout = FindLayout(ctx.ecx);
+    const bool bCompass = bConsoleHud && pLayout && !std::strcmp(pLayout->szMenu, "Compass");
+
+    *reinterpret_cast<float*>(nCgameBase + engine::nCompassSize) = bCompass ? fCompassSize * fConsoleCompassScale : fCompassSize;
+}
+
 static void MenuPaint_Hook()
 {
+    auto* pCompassSize = reinterpret_cast<float*>(nCgameBase + engine::nCompassSize);
+    fCompassSize = *pCompassSize;
+
+    ApplyHudLayout();
+
     ++nHudDepth;
     pMenuPaintHook->ccall<void>();
     --nHudDepth;
+
+    *pCompassSize = fCompassSize;
 }
 
 static void HudElements_Hook()
@@ -436,11 +654,29 @@ static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
                 AdjustText(pArgs);
             break;
         case engine::nMessageWindow:
+            if (bConsoleHud)
+            {
+                pArgs[1] = nConsoleMessageX;
+                pArgs[2] -= nConsoleMessageRaise;
+            }
+            AdjustWindow(pArgs);
+            break;
         case engine::nBoldWindow:
         case engine::nMiniConsole:
             AdjustWindow(pArgs);
             break;
         }
+    }
+    else if (pArgs && bConsoleHud && pArgs[0] == engine::nMessageWindow)
+    {
+        pArgs[1] = nConsoleMessageX;
+        pArgs[2] -= nConsoleMessageRaise;
+    }
+
+    if (pArgs && bConsoleHud && pArgs[0] == engine::nSubtitleWindow)
+    {
+        pArgs[1] = nConsoleSubtitleX;
+        pArgs[2] = nConsoleSubtitleY;
     }
 
     const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
@@ -536,6 +772,7 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            BindBool(bConsoleHud, PREF_CONSOLEHUD);
             std::thread(InstallHooks).detach();
 
             if (const auto pSwap = GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "SwapBuffers"))
@@ -554,13 +791,16 @@ public:
                 const auto nObjectivesEnd = nBase + engine::nObjectivesEnd;
                 const auto nBegin = nBase + engine::nCrosshairBegin;
                 const auto nEnd = nBase + engine::nCrosshairEnd;
+                const auto nMenuEntry = nBase + engine::nMenuPaint;
 
                 if (!Matches(nMenus + engine::nMenuPaintAllCheck, engine::bMenuPaintAll, sizeof(engine::bMenuPaintAll)) ||
                     !Matches(nElements + engine::nHudElementsCheck, engine::bHudElements, sizeof(engine::bHudElements)) ||
                     !Matches(nObjectivesBegin, engine::bObjectivesBegin, sizeof(engine::bObjectivesBegin)) ||
                     !Matches(nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)) ||
                     !Matches(nBegin, engine::bCrosshairBegin, sizeof(engine::bCrosshairBegin)) ||
-                    !Matches(nEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)))
+                    !Matches(nEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)) ||
+                    !Matches(nMenuEntry, engine::bMenuPaint, sizeof(engine::bMenuPaint)) ||
+                    !Matches(nBase + engine::nMenuUpdatePosition, engine::bMenuUpdatePosition, sizeof(engine::bMenuUpdatePosition)))
                     return LogWarn("Hud: cgamex86 signatures not found");
 
                 nCgameBase = nBase;
@@ -573,10 +813,11 @@ public:
                 pObjectivesEndHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nObjectivesEnd), HudEnd_Hook));
                 pCrosshairBeginHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBegin), CrosshairBegin_Hook));
                 pCrosshairEndHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nEnd), CrosshairEnd_Hook));
+                pMenuEntryHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nMenuEntry), MenuEntry_Hook));
 
-                LogInfo("Hud: cgame hooks {} {} {} {} {} {} at base {:#x}", pMenuPaintHook->enabled(), pHudElementsHook->enabled(),
+                LogInfo("Hud: cgame hooks {} {} {} {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(), pHudElementsHook->enabled(),
                     pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled(), pCrosshairBeginHook->enabled(),
-                    pCrosshairEndHook->enabled(), nBase);
+                    pCrosshairEndHook->enabled(), pMenuEntryHook->enabled(), nBase, bConsoleHud);
             });
 
             // uix86 is unloaded and reloaded at a new base over and over, so this hook is
