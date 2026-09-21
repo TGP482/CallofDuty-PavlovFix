@@ -10,6 +10,8 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Display
 - **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
+- **Internal Resolution** - Renders the game at its own resolution, above or below the window resolution, and scales the result to the window.
+- **Scaling Filter** - Whether the internal frame is scaled to the window with point or bilinear filtering.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
 <div align="center">

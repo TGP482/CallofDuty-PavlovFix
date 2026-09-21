@@ -176,7 +176,12 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
-            BindInt(nMSAA, PREF_MSAA);
+            // An internal resolution renders into a framebuffer object, where the samples go instead.
+            ApplyAndWatch([]()
+            {
+                const auto bInternal = PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONX) > 0 && PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONY) > 0;
+                nMSAA = bInternal ? 0 : PavlovFixSettings.GetInt(PREF_MSAA);
+            });
 
             // Loaded here rather than through a module callback: that list holds one callback per module and aniso owns opengl32.
             const auto hOpenGL = LoadLibraryW(L"opengl32.dll");

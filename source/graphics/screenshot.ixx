@@ -11,9 +11,10 @@ import logging;
 
 // The screenshot, levelshot and savegame shot paths read the whole frame into the temp hunk, which
 // has about 18 MB spare. A 4K frame is 33 MB and the jpeg encoder takes as much again, so every
-// alloc and free in those paths goes to the heap instead.
-static constexpr uintptr_t aAllocCalls[] = { 0x004A56F9, 0x004A5801, 0x004A5953, 0x004A5960, 0x004A5CB3, 0x004A5CE5, 0x004E290D };
-static constexpr uintptr_t aFreeCalls[]  = { 0x004A57E0, 0x004A587F, 0x004A5C24, 0x004A5C2B, 0x004A5F07, 0x004A5F0E, 0x004E2AF0 };
+// alloc and free in those paths goes to the heap instead. The blur capture texture built at renderer
+// init is the same story: it rounds the frame up to a power of two, 256 MB at 8K.
+static constexpr uintptr_t aAllocCalls[] = { 0x004A56F9, 0x004A5801, 0x004A5953, 0x004A5960, 0x004A5CB3, 0x004A5CE5, 0x004E290D, 0x004E5734 };
+static constexpr uintptr_t aFreeCalls[]  = { 0x004A57E0, 0x004A587F, 0x004A5C24, 0x004A5C2B, 0x004A5F07, 0x004A5F0E, 0x004E2AF0, 0x004E579A };
 
 // call [ri.Hunk_AllocateTempMemory], call [ri.Hunk_FreeTempMemory]
 static constexpr uint8_t bAllocCall[] = { 0xFF, 0x15, 0x10, 0x96, 0x54, 0x01 };
