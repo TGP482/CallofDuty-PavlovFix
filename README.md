@@ -34,12 +34,25 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
-- **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
 <div align="center">
   <table>
     <tr>
       <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ccb0aa26-de28-468d-8e69-3e881c3ba54d"></td>
       <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/cf91bcc1-2c56-4496-a0e5-80737ca88bee"></td>
+    </tr>
+    <tr>
+      <td align="center">Off</td>
+      <td align="center">On</td>
+    </tr>
+  </table>
+</div>
+
+- **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/e0ebc6c7-d9d3-4421-a58f-343e86b0b0ac"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/116d72a2-3cc4-4fdc-b5aa-ddfa550b1a7f"></td>
     </tr>
     <tr>
       <td align="center">Off</td>
