@@ -17,57 +17,127 @@ import aimassist;
 // usercmd, with menus driven through the engine's own event queue.
 namespace cgame
 {
-    // CG_DamageFeedback, the one place both the predicted and the snapshot path report a hit on the
-    // local player. Third argument is the amount.
-    constexpr uintptr_t nDamageFeedback = 0x0001E510;
+    // CG_EntityEvent hands the entity state and the event id over in different registers per game.
+    static uintptr_t Eax(const SafetyHookContext& ctx) { return ctx.eax; }
+    static uintptr_t Ecx(const SafetyHookContext& ctx) { return ctx.ecx; }
+    static uintptr_t Edi(const SafetyHookContext& ctx) { return ctx.edi; }
 
-    // CG_EntityEvent, entityState_t in eax and the event id in edi. Every shot and every melee the
-    // game actually performs passes through here, the local player's predicted ones included.
-    constexpr uintptr_t nEntityEvent = 0x000169E0;
+    using fnRegister = uintptr_t(*)(const SafetyHookContext&);
 
-    constexpr uintptr_t nPlayerState = 0x0011E0B4;
-    constexpr size_t nPsAds = 0xA8;             // 0 at the hip, 1 fully down the sight
+    struct GameAddresses
+    {
+        // CG_DamageFeedback, the one place both the predicted and the snapshot path report a hit on
+        // the local player. Third argument is the amount.
+        uintptr_t nDamageFeedback;
 
-    constexpr uintptr_t nSnapshot = 0x0010B8A8;
-    constexpr size_t nSnapClient = 0xA4;
+        // CG_EntityEvent. Every shot and every melee the game actually performs passes through here,
+        // the local player's predicted ones included.
+        uintptr_t nEntityEvent;
+        fnRegister pEventState;
+        fnRegister pEventId;
+
+        uintptr_t nPlayerState;
+        size_t nPsAds;              // 0 at the hip, 1 fully down the sight
+
+        uintptr_t nSnapshot;
+        size_t nSnapClient;
+
+        uint8_t bDamageFeedback[7];
+        uint8_t bEntityEvent[13];
+        size_t nEntityEventSize;
+
+        int32_t nEvFireFirst,   nEvFireLast;
+        int32_t nEvMeleeFirst,  nEvMeleeLast;
+        int32_t nEvFireMgFirst, nEvFireMgLast;
+    };
+
+    // Fire is EV_FIRE_WEAPON through EV_FIRE_WEAPON_LASTSHOT, melee EV_MELEE_SWIPE through
+    // EV_MELEE_HIT, mounted EV_FIRE_WEAPON_MG42 through EV_FIRE_QUADBARREL_2. United Offensive
+    // inserted events ahead of all three and an EV_FIRE_WEAPONC inside the first.
+    static constexpr GameAddresses kBase
+    {
+        0x0001E510,
+        0x000169E0, Eax, Edi,
+        0x0011E0B4, 0xA8,
+        0x0010B8A8, 0xA4,
+        { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
+        { 0x83, 0xEC, 0x14, 0x85, 0xFF, 0x53, 0x55, 0x56, 0x8B, 0xF0 }, 10,
+        0x9F, 0xA1,
+        0xA4, 0xA6,
+        0xA8, 0xAA,
+    };
+
+    static constexpr GameAddresses kUO
+    {
+        0x00025BA0,
+        0x00018170, Ecx, Eax,
+        0x0026D9E4, 0xD0,
+        0x00259548, 0xCC,
+        { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
+        { 0x83, 0xEC, 0x18, 0x53, 0x55, 0x56, 0x57, 0x8B, 0xF8, 0x85, 0xFF, 0x8B, 0xF1 }, 13,
+        0xA3, 0xA6,
+        0xA9, 0xAB,
+        0xAD, 0xAF,
+    };
+
+    static const auto& g = ForGame(kBase, kUO);
+
     constexpr size_t nStateNumber = 0x06;
-
-    constexpr uint8_t bDamageFeedback[] = { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 };
-    constexpr uint8_t bEntityEvent[] = { 0x83, 0xEC, 0x14, 0x85, 0xFF, 0x53, 0x55, 0x56, 0x8B, 0xF0 };
-
-    constexpr int32_t nEvFireFirst = 0x9F;   // EV_FIRE_WEAPON, B, LASTSHOT
-    constexpr int32_t nEvFireLast  = 0xA1;
-    constexpr int32_t nEvMeleeFirst = 0xA4;  // EV_MELEE_SWIPE, EV_FIRE_MELEE, EV_MELEE_HIT
-    constexpr int32_t nEvMeleeLast  = 0xA6;
-    constexpr int32_t nEvFireMgFirst = 0xA8; // EV_FIRE_WEAPON_MG42, EV_FIRE_QUADBARREL_1, 2
-    constexpr int32_t nEvFireMgLast  = 0xAA;
 }
 
 // The player is entity 0 in single player, and the server lives in this process.
 namespace game
 {
-    constexpr uintptr_t nEntities = 0x0012FA80;
-    constexpr size_t nEntityHealth = 0x1D8;
+    struct GameAddresses
+    {
+        uintptr_t nEntities;
+        size_t nEntityHealth;
+    };
+
+    static constexpr GameAddresses kBase{ 0x0012FA80, 0x1D8 };
+    static constexpr GameAddresses kUO{ 0x001549C0, 0x1E0 };
+
+    static const auto& g = ForGame(kBase, kUO);
 }
 
 namespace ui
 {
-    // UI_SetActiveMenu opens "pregame" for id 7 and "briefing" for id 15, the two halves of the
-    // click to start page. Neither has a focusable item, so only a click reaches them.
-    constexpr uintptr_t nActiveMenu = 0x001BD394;
+    struct GameAddresses
+    {
+        // UI_SetActiveMenu opens "pregame" for id 7 and "briefing" for id 15, the two halves of the
+        // click to start page. Neither has a focusable item, so only a click reaches them.
+        uintptr_t nActiveMenu;
+
+        uintptr_t nMenuHandleKey;     // cdecl(menu, key, down)
+        uintptr_t nListBoxHandleKey;  // item in edi, cdecl(key, down, force)
+        uintptr_t nRunScript;         // script in edx, cdecl(item)
+
+        size_t nMenuItemCount;
+        size_t nMenuItems;
+        size_t nItemFlags;
+        size_t nItemType;
+        size_t nItemTypeData;
+        size_t nListDoubleClick;
+    };
+
+    static constexpr GameAddresses kBase
+    {
+        0x001BD394,
+        0x00011E20, 0x00010430, 0x0000F750,
+        0xC0, 0x510, 0x48, 0xC8, 0x254, 0xE0,
+    };
+
+    static constexpr GameAddresses kUO
+    {
+        0x001BE418,
+        0x000123F0, 0x00010950, 0x0000FCD0,
+        0xC4, 0x520, 0x4C, 0xCC, 0x258, 0xE0,
+    };
+
+    static const auto& g = ForGame(kBase, kUO);
+
     constexpr int32_t nMenuPregame = 7;
     constexpr int32_t nMenuBriefing = 15;
-
-    constexpr uintptr_t nMenuHandleKey    = 0x00011E20;  // cdecl(menu, key, down)
-    constexpr uintptr_t nListBoxHandleKey = 0x00010430;  // item in edi, cdecl(key, down, force)
-    constexpr uintptr_t nRunScript        = 0x0000F750;  // script in edx, cdecl(item)
-
-    constexpr size_t nMenuItemCount = 0xC0;
-    constexpr size_t nMenuItems     = 0x510;
-    constexpr size_t nItemFlags     = 0x48;
-    constexpr size_t nItemType      = 0xC8;
-    constexpr size_t nItemTypeData  = 0x254;
-    constexpr size_t nListDoubleClick = 0xE0;
 
     constexpr int32_t nTypeListBox = 6;
     constexpr int32_t nFlagFocus = 2;
@@ -75,24 +145,50 @@ namespace ui
 
 namespace engine
 {
-    constexpr uintptr_t nInFrame        = 0x00450870;  // IN_Frame, once per main loop iteration
-    constexpr uintptr_t nJoystickMove   = 0x0040A900;  // CL_JoystickMove(ecx = usercmd_t*)
-    constexpr uintptr_t nCbufExecuteText = 0x00420AC0;
-    constexpr uintptr_t nSysQueEvent    = 0x004522E0;
+    struct GameAddresses
+    {
+        uintptr_t nInFrame;          // IN_Frame, once per main loop iteration
+        uintptr_t nJoystickMove;     // CL_JoystickMove(ecx = usercmd_t*)
+        uintptr_t nCbufExecuteText;
+        uintptr_t nSysQueEvent;
 
-    constexpr uintptr_t nViewAngles     = 0x0142F304;  // float[3], pitch yaw roll
-    constexpr uintptr_t nKeyCatchers    = 0x01439264;  // nonzero while a menu or the console owns input
-    constexpr uintptr_t nClientState    = 0x01439260;  // 3 and 4 are the video and the briefing page
-    constexpr uintptr_t nCameraActive   = 0x0142F314;  // nonzero while a scripted camera owns the view
-    constexpr uintptr_t nFrameTime      = 0x01439380;  // cls.frametime, milliseconds
-    constexpr uintptr_t nYawSpeedCvar   = 0x01423C54;
-    constexpr uintptr_t nPitchSpeedCvar = 0x01423C6C;
-    constexpr size_t    nCvarValue      = 0x1C;
+        uintptr_t nViewAngles;       // float[3], pitch yaw roll
+        uintptr_t nKeyCatchers;      // nonzero while a menu or the console owns input
+        uintptr_t nClientState;      // 3 and 4 are the video and the briefing page
+        uintptr_t nCameraActive;     // nonzero while a scripted camera owns the view
+        uintptr_t nFrameTime;        // cls.frametime, milliseconds
+        uintptr_t nYawSpeedCvar;
+        uintptr_t nPitchSpeedCvar;
 
-    constexpr uint8_t bInFrame[]      = { 0xE8, 0x7B, 0x02, 0x00, 0x00, 0xA1, 0x24, 0x61, 0x8D, 0x00 };
-    constexpr uint8_t bJoystickMove[] = { 0xA1, 0x70, 0x3C, 0x42, 0x01, 0x8B, 0x50, 0x20, 0xA1, 0x90, 0xCE, 0x86, 0x00 };
-    constexpr uint8_t bCbufExecute[]  = { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D };
-    constexpr uint8_t bSysQueEvent[]  = { 0x8B, 0x0D, 0x70, 0xEA, 0x52, 0x01, 0x8B, 0x15, 0x84, 0x02, 0x53, 0x01 };
+        uint8_t bInFrame[10];
+        uint8_t bJoystickMove[13];
+        uint8_t bCbufExecute[9];
+        uint8_t bSysQueEvent[12];
+    };
+
+    static constexpr GameAddresses kBase
+    {
+        0x00450870, 0x0040A900, 0x00420AC0, 0x004522E0,
+        0x0142F304, 0x01439264, 0x01439260, 0x0142F314, 0x01439380, 0x01423C54, 0x01423C6C,
+        { 0xE8, 0x7B, 0x02, 0x00, 0x00, 0xA1, 0x24, 0x61, 0x8D, 0x00 },
+        { 0xA1, 0x70, 0x3C, 0x42, 0x01, 0x8B, 0x50, 0x20, 0xA1, 0x90, 0xCE, 0x86, 0x00 },
+        { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
+        { 0x8B, 0x0D, 0x70, 0xEA, 0x52, 0x01, 0x8B, 0x15, 0x84, 0x02, 0x53, 0x01 },
+    };
+
+    static constexpr GameAddresses kUO
+    {
+        0x00452B30, 0x0040B6F0, 0x00421FB0, 0x00454590,
+        0x0483736C, 0x04842104, 0x04842100, 0x0483737C, 0x04842220, 0x048CD5AC, 0x048CD5C8,
+        { 0xE8, 0x6B, 0x02, 0x00, 0x00, 0xA1, 0xE4, 0xF7, 0x8E, 0x00 },
+        { 0xA1, 0xCC, 0xD5, 0x8C, 0x04, 0x8B, 0x50, 0x20, 0xA1, 0xD0, 0x9F, 0x87, 0x00 },
+        { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
+        { 0x8B, 0x0D, 0x20, 0xE2, 0x7B, 0x04, 0x8B, 0x15, 0x44, 0xFA, 0x7B, 0x04 },
+    };
+
+    static const auto& g = ForGame(kBase, kUO);
+
+    constexpr size_t nCvarValue = 0x1C;
 
     constexpr int32_t nExecAppend = 2;
     constexpr int32_t nEventKey   = 1;
@@ -200,11 +296,11 @@ static uintptr_t nUiBase = 0;
 // Nothing rumbles while dead or while a scripted camera has the view.
 static bool CanRumble()
 {
-    if (*reinterpret_cast<int32_t*>(engine::nCameraActive) != 0)
+    if (*reinterpret_cast<int32_t*>(engine::g.nCameraActive) != 0)
         return false;
 
-    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"gamex86.dll"));
-    return nGame && *reinterpret_cast<int32_t*>(nGame + game::nEntities + game::nEntityHealth) > 0;
+    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
+    return nGame && *reinterpret_cast<int32_t*>(nGame + game::g.nEntities + game::g.nEntityHealth) > 0;
 }
 
 static void Rumble(float fLeft, float fRight, uint32_t nMilliseconds)
@@ -325,14 +421,14 @@ static void StartPadThread()
 
 static void Exec(const char* szCommand)
 {
-    reinterpret_cast<fnCbufExecuteText>(engine::nCbufExecuteText)(engine::nExecAppend, szCommand);
+    reinterpret_cast<fnCbufExecuteText>(engine::g.nCbufExecuteText)(engine::nExecAppend, szCommand);
 }
 
 // Sys_QueEvent takes its timestamp in EAX and the rest on the stack. Zero makes it stamp the event
 // itself, which is what the engine's own callers do for input.
 static void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
 {
-    const uintptr_t pFunction = engine::nSysQueEvent;
+    const uintptr_t pFunction = engine::g.nSysQueEvent;
 
     __asm
     {
@@ -491,7 +587,7 @@ static bool IsPregame()
     if (!nUiBase)
         return false;
 
-    const auto nMenu = *reinterpret_cast<int32_t*>(nUiBase + ui::nActiveMenu);
+    const auto nMenu = *reinterpret_cast<int32_t*>(nUiBase + ui::g.nActiveMenu);
     return nMenu == ui::nMenuPregame || nMenu == ui::nMenuBriefing;
 }
 
@@ -585,31 +681,33 @@ static uint64_t nNextEventRumble = 0;
 
 static void EntityEvent_Hook(SafetyHookContext& ctx)
 {
-    if (!nCgameBase || !ctx.eax)
+    const auto nState = cgame::g.pEventState(ctx);
+
+    if (!nCgameBase || !nState)
         return;
 
-    const auto pSnapshot = *reinterpret_cast<uint8_t**>(nCgameBase + cgame::nSnapshot);
+    const auto pSnapshot = *reinterpret_cast<uint8_t**>(nCgameBase + cgame::g.nSnapshot);
     if (!pSnapshot)
         return;
 
-    const auto pState = reinterpret_cast<uint8_t*>(ctx.eax);
+    const auto pState = reinterpret_cast<uint8_t*>(nState);
     if (*reinterpret_cast<uint16_t*>(pState + cgame::nStateNumber) !=
-        *reinterpret_cast<uint32_t*>(pSnapshot + cgame::nSnapClient))
+        *reinterpret_cast<uint32_t*>(pSnapshot + cgame::g.nSnapClient))
         return;
 
-    const auto nEvent = static_cast<int32_t>(ctx.edi);
+    const auto nEvent = static_cast<int32_t>(cgame::g.pEventId(ctx));
     const auto nNow = GetTickCount64();
 
     if (nNow < nNextEventRumble)
         return;
 
-    if ((nEvent >= cgame::nEvFireFirst && nEvent <= cgame::nEvFireLast) ||
-        (nEvent >= cgame::nEvFireMgFirst && nEvent <= cgame::nEvFireMgLast))
+    if ((nEvent >= cgame::g.nEvFireFirst && nEvent <= cgame::g.nEvFireLast) ||
+        (nEvent >= cgame::g.nEvFireMgFirst && nEvent <= cgame::g.nEvFireMgLast))
     {
         nNextEventRumble = nNow + 45;
         Rumble(0.30f, 0.55f, 70);
     }
-    else if (nEvent >= cgame::nEvMeleeFirst && nEvent <= cgame::nEvMeleeLast)
+    else if (nEvent >= cgame::g.nEvMeleeFirst && nEvent <= cgame::g.nEvMeleeLast)
     {
         nNextEventRumble = nNow + 150;
         Rumble(0.55f, 0.55f, 150);
@@ -624,11 +722,11 @@ static SafetyHookInline* pMenuKeyHook = nullptr;
 static void* FindListBox(void* pMenu)
 {
     const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
-    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::nMenuItemCount);
-    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::nMenuItems);
+    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
+    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
 
     for (int32_t i = 0; i < nCount; i++)
-        if (ppItems[i] && *reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(ppItems[i]) + ui::nItemType) == ui::nTypeListBox)
+        if (ppItems[i] && *reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(ppItems[i]) + ui::g.nItemType) == ui::nTypeListBox)
             return ppItems[i];
 
     return nullptr;
@@ -637,14 +735,14 @@ static void* FindListBox(void* pMenu)
 static bool HasFocusedItem(void* pMenu)
 {
     const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
-    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::nMenuItemCount);
-    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::nMenuItems);
+    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
+    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
 
     for (int32_t i = 0; i < nCount; i++)
     {
         const auto nItem = reinterpret_cast<uintptr_t>(ppItems[i]);
-        if (nItem && (*reinterpret_cast<int32_t*>(nItem + ui::nItemFlags) & ui::nFlagFocus) &&
-            *reinterpret_cast<int32_t*>(nItem + ui::nItemType) != ui::nTypeListBox)
+        if (nItem && (*reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags) & ui::nFlagFocus) &&
+            *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType) != ui::nTypeListBox)
             return true;
     }
 
@@ -653,7 +751,7 @@ static bool HasFocusedItem(void* pMenu)
 
 static void ListBoxKey(void* pItem, int32_t nKey)
 {
-    const uintptr_t pFunction = nUiBase + ui::nListBoxHandleKey;
+    const uintptr_t pFunction = nUiBase + ui::g.nListBoxHandleKey;
 
     __asm
     {
@@ -670,15 +768,15 @@ static void ListBoxKey(void* pItem, int32_t nKey)
 
 static void RunDoubleClick(void* pItem)
 {
-    const auto pData = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(pItem) + ui::nItemTypeData);
+    const auto pData = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(pItem) + ui::g.nItemTypeData);
     if (!pData)
         return;
 
-    const auto pScript = *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(pData) + ui::nListDoubleClick);
+    const auto pScript = *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(pData) + ui::g.nListDoubleClick);
     if (!pScript || !*pScript)
         return;
 
-    const uintptr_t pFunction = nUiBase + ui::nRunScript;
+    const uintptr_t pFunction = nUiBase + ui::g.nRunScript;
 
     __asm
     {
@@ -747,8 +845,8 @@ static void __cdecl InFrame_Hook()
 
     const auto nNow = GetTickCount64();
     const auto nButtons = ApplyLayout(state.nButtons);
-    const auto nState = *reinterpret_cast<int32_t*>(engine::nClientState);
-    const auto bMenu = *reinterpret_cast<int32_t*>(engine::nKeyCatchers) != 0;
+    const auto nState = *reinterpret_cast<int32_t*>(engine::g.nClientState);
+    const auto bMenu = *reinterpret_cast<int32_t*>(engine::g.nKeyCatchers) != 0;
 
     // CL_KeyEvent only turns a key into the skip during a video or the briefing page when it is
     // below 0x80 or the left mouse button, so the pad borrows that one. Checked ahead of the menu
@@ -787,8 +885,8 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
 {
     JoystickMoveHook.fastcall<void>(pCmd, nullptr);
 
-    const auto pAngles = reinterpret_cast<float*>(engine::nViewAngles);
-    const auto fDelta = *reinterpret_cast<int32_t*>(engine::nFrameTime) * 0.001f;
+    const auto pAngles = reinterpret_cast<float*>(engine::g.nViewAngles);
+    const auto fDelta = *reinterpret_cast<int32_t*>(engine::g.nFrameTime) * 0.001f;
 
     // Zero delta gives a neutral result, so the mouse gets no assist.
     AimAssistFrame(bPadActive ? fDelta : 0.0f, fLookX, bAdsHeld);
@@ -809,8 +907,8 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     AddMove(0x14, fMoveForward);
     AddMove(0x15, fMoveRight);
 
-    const auto pYawSpeed = *reinterpret_cast<uintptr_t*>(engine::nYawSpeedCvar);
-    const auto pPitchSpeed = *reinterpret_cast<uintptr_t*>(engine::nPitchSpeedCvar);
+    const auto pYawSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nYawSpeedCvar);
+    const auto pPitchSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nPitchSpeedCvar);
 
     if (!pYawSpeed || !pPitchSpeed)
         return;
@@ -824,7 +922,7 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     // Down the sight the view is zoomed, so the same degrees per second read as faster. Scaled back
     // by the ads fraction, which eases with the transition instead of stepping.
     const auto fAds = nCgameBase
-        ? std::clamp(*reinterpret_cast<float*>(nCgameBase + cgame::nPlayerState + cgame::nPsAds), 0.0f, 1.0f)
+        ? std::clamp(*reinterpret_cast<float*>(nCgameBase + cgame::g.nPlayerState + cgame::g.nPsAds), 0.0f, 1.0f)
         : 0.0f;
     const auto fAdsScale = 1.0f - fAds * (1.0f - fAdsSensitivity);
 
@@ -845,15 +943,15 @@ static void InstallHooks()
 {
     for (int32_t i = 0; i < 3000; ++i)
     {
-        if (Matches(engine::nInFrame, engine::bInFrame, sizeof(engine::bInFrame)) &&
-            Matches(engine::nJoystickMove, engine::bJoystickMove, sizeof(engine::bJoystickMove)) &&
-            Matches(engine::nCbufExecuteText, engine::bCbufExecute, sizeof(engine::bCbufExecute)) &&
-            Matches(engine::nSysQueEvent, engine::bSysQueEvent, sizeof(engine::bSysQueEvent)))
+        if (Matches(engine::g.nInFrame, engine::g.bInFrame, sizeof(engine::g.bInFrame)) &&
+            Matches(engine::g.nJoystickMove, engine::g.bJoystickMove, sizeof(engine::g.bJoystickMove)) &&
+            Matches(engine::g.nCbufExecuteText, engine::g.bCbufExecute, sizeof(engine::g.bCbufExecute)) &&
+            Matches(engine::g.nSysQueEvent, engine::g.bSysQueEvent, sizeof(engine::g.bSysQueEvent)))
         {
             StartPadThread();
 
-            InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::nInFrame), InFrame_Hook);
-            JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::nJoystickMove), JoystickMove_Hook);
+            InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nInFrame), InFrame_Hook);
+            JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nJoystickMove), JoystickMove_Hook);
 
             return;
         }
@@ -879,27 +977,27 @@ public:
             std::thread(InstallHooks).detach();
 
             // The ui dll is reloaded on every vid_restart, each time at a new base.
-            CallbackHandler::RegisterCallback(L"uix86.dll", []()
+            CallbackHandler::RegisterCallback(UiDll(), []()
             {
-                nUiBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"uix86.dll"));
+                nUiBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
                 if (!nUiBase)
                     return;
 
-                pMenuKeyHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nUiBase + ui::nMenuHandleKey), MenuHandleKey_Hook));
+                pMenuKeyHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nUiBase + ui::g.nMenuHandleKey), MenuHandleKey_Hook));
             });
 
-            CallbackHandler::RegisterCallback(L"cgamex86.dll", []()
+            CallbackHandler::RegisterCallback(CgameDll(), []()
             {
-                nCgameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"cgamex86.dll"));
+                nCgameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
                 if (!nCgameBase)
                     return;
 
-                const auto nDamage = nCgameBase + cgame::nDamageFeedback;
-                if (Matches(nDamage, cgame::bDamageFeedback, sizeof(cgame::bDamageFeedback)))
+                const auto nDamage = nCgameBase + cgame::g.nDamageFeedback;
+                if (Matches(nDamage, cgame::g.bDamageFeedback, sizeof(cgame::g.bDamageFeedback)))
                     pDamageHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nDamage), DamageFeedback_Hook));
 
-                const auto nEvent = nCgameBase + cgame::nEntityEvent;
-                if (Matches(nEvent, cgame::bEntityEvent, sizeof(cgame::bEntityEvent)))
+                const auto nEvent = nCgameBase + cgame::g.nEntityEvent;
+                if (Matches(nEvent, cgame::g.bEntityEvent, cgame::g.nEntityEventSize))
                     pEventHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nEvent), EntityEvent_Hook));
             });
         };

@@ -13,25 +13,16 @@ import settings;
 // nearest, and strafing is compensated for. The numbers are CoD2's shipped defaults.
 namespace cgame
 {
-    constexpr uintptr_t nRefdef     = 0x00125724;
-    constexpr uintptr_t nPlayerState = 0x0011E0B4;
-
     constexpr size_t nRefdefFovX    = 0x10;
     constexpr size_t nRefdefFovY    = 0x14;
     constexpr size_t nRefdefOrigin  = 0x18;
     constexpr size_t nRefdefAxis    = 0x24;
 
     constexpr size_t nPsVelocity    = 0x20;
-    constexpr size_t nPsAds         = 0xA8;
-
 }
 
 namespace engine
 {
-    // CL_CgameSystemCalls takes one pointer to an argument array. The pointer cgame itself holds
-    // goes through the vm wrapper instead, which needs a vm to be running and faults without one.
-    constexpr uintptr_t nSystemCalls = 0x00401A50;
-
     constexpr int32_t nBoxTrace = 0x27;
     constexpr int32_t nMaskSolid = 1;
 }
@@ -41,22 +32,11 @@ namespace engine
 // pool is 36 slots, so walking it beats scanning two thousand entities.
 namespace game
 {
-    constexpr uintptr_t nEntities     = 0x0012FA80;
-    constexpr uintptr_t nSentientPool = 0x002DB238;
-
     constexpr size_t nEntityType   = 0x000;
     constexpr size_t nEntityNumber = 0x006;
-    constexpr size_t nEntityActor  = 0x108;
-    constexpr size_t nEntityOrigin = 0x0E0;
-    constexpr size_t nEntitySentient = 0x10C;
-    constexpr size_t nEntityInuse  = 0x118;
-    constexpr size_t nEntityTakeDamage = 0x129;
-    constexpr size_t nEntityHealth = 0x1D8;
 
-    constexpr size_t nSentientStride = 0x60;
     constexpr size_t nSentientEntity = 0x00;
     constexpr size_t nSentientTeam   = 0x04;
-    constexpr size_t nSentientAlloc  = 0x5C;
     constexpr int32_t nSentientCount = 36;
 
     constexpr uint8_t nTypeActor = 11;
@@ -73,6 +53,46 @@ namespace game
     // enemy search uses.
     constexpr int32_t aEnemyOf[] = { 0, 2, 1, 0, 0 };
 }
+
+// Everything United Offensive moved. Its gentity is eight bytes bigger than the base game's, so
+// most of the entity fields shift, and its globals sit at their own addresses.
+struct Offsets
+{
+    uintptr_t nRefdef;
+    uintptr_t nPlayerState;
+    size_t nPsAds;
+
+    // CL_CgameSystemCalls takes one pointer to an argument array. The pointer cgame itself holds
+    // goes through the vm wrapper instead, which needs a vm to be running and faults without one.
+    uintptr_t nSystemCalls;
+
+    uintptr_t nEntities;
+    uintptr_t nSentientPool;
+    size_t nEntityOrigin;
+    size_t nEntityActor;
+    size_t nEntitySentient;
+    size_t nEntityInuse;
+    size_t nEntityTakeDamage;
+    size_t nEntityHealth;
+    size_t nSentientStride;
+    size_t nSentientAlloc;
+};
+
+static constexpr Offsets BaseGame =
+{
+    0x00125724, 0x0011E0B4, 0xA8,
+    0x00401A50,
+    0x0012FA80, 0x002DB238, 0x0E0, 0x108, 0x10C, 0x118, 0x129, 0x1D8, 0x60, 0x5C,
+};
+
+static constexpr Offsets UnitedOffensive =
+{
+    0x00275EB0, 0x0026D9E4, 0xD0,
+    0x00401B80,
+    0x001549C0, 0x00107F18, 0x0E4, 0x10C, 0x110, 0x11C, 0x12D, 0x1E0, 0x64, 0x60,
+};
+
+static const Offsets* pOffsets = &BaseGame;
 
 // CoD2 defaults, in 640x480 virtual pixels for the regions and degrees per second elsewhere.
 static constexpr float fSlowdownWidth = 120.0f;
@@ -132,7 +152,7 @@ struct Target
 
 static uintptr_t CgameBase()
 {
-    return reinterpret_cast<uintptr_t>(GetModuleHandleW(L"cgamex86.dll"));
+    return reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
 }
 
 // World only trace. Fraction lands at the front of trace_t.
@@ -153,7 +173,7 @@ static bool IsVisible(const Vec3& vStart, const Vec3& vEnd)
         engine::nMaskSolid,
     };
 
-    reinterpret_cast<fnSystemCalls>(engine::nSystemCalls)(const_cast<int32_t*>(aArgs));
+    reinterpret_cast<fnSystemCalls>(pOffsets->nSystemCalls)(const_cast<int32_t*>(aArgs));
     return aTrace[0] > 0.99f;
 }
 
@@ -182,15 +202,15 @@ export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed
         return;
     }
 
-    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"gamex86.dll"));
-    const auto nRefdef = nBase + cgame::nRefdef;
-    const auto nPlayer = nBase + cgame::nPlayerState;
+    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
+    const auto nRefdef = nBase + pOffsets->nRefdef;
+    const auto nPlayer = nBase + pOffsets->nPlayerState;
 
     if (!nGame)
         return;
 
-    const auto nEntities = nGame + game::nEntities;
-    const auto pPlayerSentient = *reinterpret_cast<uint8_t**>(nEntities + game::nEntitySentient);
+    const auto nEntities = nGame + pOffsets->nEntities;
+    const auto pPlayerSentient = *reinterpret_cast<uint8_t**>(nEntities + pOffsets->nEntitySentient);
     if (!pPlayerSentient)
         return;
 
@@ -210,9 +230,9 @@ export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed
 
     const auto fTanHalfX = std::tan(*reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovX) * 0.5f * fPi / 180.0f);
     const auto fTanHalfY = std::tan(*reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovY) * 0.5f * fPi / 180.0f);
-    const auto fAds = std::clamp(*reinterpret_cast<float*>(nPlayer + cgame::nPsAds), 0.0f, 1.0f);
+    const auto fAds = std::clamp(*reinterpret_cast<float*>(nPlayer + pOffsets->nPsAds), 0.0f, 1.0f);
 
-    const auto pPool = *reinterpret_cast<uint8_t**>(nGame + game::nSentientPool);
+    const auto pPool = *reinterpret_cast<uint8_t**>(nGame + pOffsets->nSentientPool);
     if (!pPool)
         return;
 
@@ -220,9 +240,9 @@ export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed
 
     for (int32_t i = 0; i < game::nSentientCount; i++)
     {
-        const auto pSentient = pPool + i * game::nSentientStride;
+        const auto pSentient = pPool + i * pOffsets->nSentientStride;
 
-        if (*reinterpret_cast<int32_t*>(pSentient + game::nSentientAlloc) < 0)
+        if (*reinterpret_cast<int32_t*>(pSentient + pOffsets->nSentientAlloc) < 0)
             continue;
         if (*reinterpret_cast<int32_t*>(pSentient + game::nSentientTeam) != nEnemyTeam)
             continue;
@@ -231,14 +251,14 @@ export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed
         if (!pEntity || pEntity == reinterpret_cast<uint8_t*>(nEntities))
             continue;
 
-        if (!*reinterpret_cast<uint8_t*>(pEntity + game::nEntityInuse) ||
-            !*reinterpret_cast<uint8_t*>(pEntity + game::nEntityTakeDamage) ||
+        if (!*reinterpret_cast<uint8_t*>(pEntity + pOffsets->nEntityInuse) ||
+            !*reinterpret_cast<uint8_t*>(pEntity + pOffsets->nEntityTakeDamage) ||
             *reinterpret_cast<uint8_t*>(pEntity + game::nEntityType) != game::nTypeActor ||
-            *reinterpret_cast<int32_t*>(pEntity + game::nEntityHealth) <= 0)
+            *reinterpret_cast<int32_t*>(pEntity + pOffsets->nEntityHealth) <= 0)
             continue;
 
-        auto vPosition = *reinterpret_cast<Vec3*>(pEntity + game::nEntityOrigin);
-        const auto pActor = *reinterpret_cast<uint8_t**>(pEntity + game::nEntityActor);
+        auto vPosition = *reinterpret_cast<Vec3*>(pEntity + pOffsets->nEntityOrigin);
+        const auto pActor = *reinterpret_cast<uint8_t**>(pEntity + pOffsets->nEntityActor);
         const auto fEyeZ = pActor ? reinterpret_cast<Vec3*>(pActor + game::nActorEye)->z - vPosition.z : 0.0f;
 
         // Chest is a fixed drop below the head. The floor keeps prone out of the ground, and anything
@@ -382,6 +402,10 @@ class AimAssistSetting
 public:
     AimAssistSetting()
     {
-        PavlovFix::onInitEvent() += []() { BindBool(bAimAssist, PREF_AIMASSIST); };
+        PavlovFix::onInitEvent() += []()
+        {
+            BindBool(bAimAssist, PREF_AIMASSIST);
+            pOffsets = &ForGame(BaseGame, UnitedOffensive);
+        };
     }
 } AimAssistSetting;

@@ -15,12 +15,30 @@ import controller;
 // and cl_mouseAccel to run as they did.
 namespace mouse
 {
-    constexpr uintptr_t nMouseMove     = 0x00450640;
-    constexpr uintptr_t nSysQueEvent   = 0x004522E0;
-    constexpr uintptr_t nWindowCentreX = 0x008D6118;
-    constexpr uintptr_t nWindowCentreY = 0x008D5FA8;
+    struct GameAddresses
+    {
+        uintptr_t nMouseMove;
+        uintptr_t nSysQueEvent;
+        uintptr_t nWindowCentreX;
+        uintptr_t nWindowCentreY;
+        uint8_t bMouseMove[10];
+        size_t nMouseMoveSize;
+    };
 
-    constexpr uint8_t bMouseMove[] = { 0x83, 0xEC, 0x08, 0x8D, 0x44, 0x24, 0x00, 0x50, 0xFF, 0x15 };
+    // United Offensive encodes the same prologue's LEA EAX,[ESP] in three bytes instead of four.
+    static constexpr GameAddresses kBase
+    {
+        0x00450640, 0x004522E0, 0x008D6118, 0x008D5FA8,
+        { 0x83, 0xEC, 0x08, 0x8D, 0x44, 0x24, 0x00, 0x50, 0xFF, 0x15 }, 10,
+    };
+
+    static constexpr GameAddresses kUO
+    {
+        0x00452900, 0x00454590, 0x008EF7D8, 0x008EF668,
+        { 0x83, 0xEC, 0x08, 0x8D, 0x04, 0x24, 0x50, 0xFF, 0x15 }, 9,
+    };
+
+    static const auto& g = ForGame(kBase, kUO);
 
     constexpr int32_t nEventMouse = 3;
 }
@@ -34,7 +52,7 @@ static SafetyHookInline MouseMoveHook{};
 // Sys_QueEvent takes its timestamp in EAX and the rest on the stack; zero makes it stamp the event.
 static void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
 {
-    const uintptr_t pFunction = mouse::nSysQueEvent;
+    const uintptr_t pFunction = mouse::g.nSysQueEvent;
 
     __asm
     {
@@ -110,7 +128,7 @@ static void InputThread()
 // edges while the game holds it; only the deltas change source.
 static void __cdecl MouseMove_Hook()
 {
-    SetCursorPos(*reinterpret_cast<int32_t*>(mouse::nWindowCentreX), *reinterpret_cast<int32_t*>(mouse::nWindowCentreY));
+    SetCursorPos(*reinterpret_cast<int32_t*>(mouse::g.nWindowCentreX), *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreY));
 
     const auto nX = nAccumX.exchange(0);
     const auto nY = nAccumY.exchange(0);
@@ -125,7 +143,7 @@ static void InstallHooks()
 {
     for (int32_t i = 0; i < 3000; ++i)
     {
-        if (std::memcmp(reinterpret_cast<const void*>(mouse::nMouseMove), mouse::bMouseMove, sizeof(mouse::bMouseMove)) == 0)
+        if (std::memcmp(reinterpret_cast<const void*>(mouse::g.nMouseMove), mouse::g.bMouseMove, mouse::g.nMouseMoveSize) == 0)
         {
             std::thread(InputThread).detach();
 
@@ -133,7 +151,7 @@ static void InstallHooks()
                 Sleep(1);
 
             if (bRawReady)
-                MouseMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(mouse::nMouseMove), MouseMove_Hook);
+                MouseMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(mouse::g.nMouseMove), MouseMove_Hook);
 
             return;
         }

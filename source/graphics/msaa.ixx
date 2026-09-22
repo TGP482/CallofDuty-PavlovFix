@@ -23,10 +23,19 @@ static constexpr int32_t nSampleCount   = 0x2042;
 
 namespace ui
 {
-    constexpr uintptr_t nItemParseCvarFloatList = 0x16790;
-    constexpr uintptr_t nCmdExecuteText         = 0x17FF0;
+    struct Addresses
+    {
+        uintptr_t nItemParseCvarFloatList;
+        uintptr_t nCmdExecuteText;
+    };
+
+    constexpr Addresses kBase{ 0x16790, 0x17FF0 };
+    constexpr Addresses kUO  { 0x16DE0, 0x186D0 };
+
     constexpr int32_t nExecAppend = 2;
 }
+
+static const auto& g = ForGame(ui::kBase, ui::kUO);
 
 using fnChoosePixelFormatARB = BOOL(WINAPI*)(HDC, const int32_t*, const FLOAT*, UINT, int32_t*, UINT*);
 using fnCmdExecuteText = void(__cdecl*)(int32_t, const char*);
@@ -158,15 +167,15 @@ static void __cdecl ItemParseCvarFloatList_Hook(void* pItem)
 
 static void WaitForUI()
 {
-    for (int32_t i = 0; i < 1200 && !GetModuleHandleW(L"uix86.dll"); ++i)
+    for (int32_t i = 0; i < 1200 && !GetModuleHandleW(UiDll()); ++i)
         Sleep(20);
 
-    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"uix86.dll"));
+    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
     if (!nBase)
         return;
 
-    nExecuteText = nBase + ui::nCmdExecuteText;
-    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + ui::nItemParseCvarFloatList), ItemParseCvarFloatList_Hook));
+    nExecuteText = nBase + g.nCmdExecuteText;
+    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList), ItemParseCvarFloatList_Hook));
 }
 
 class MSAA

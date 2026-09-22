@@ -11,13 +11,15 @@ import controller;
 // The engine takes WM_SYSKEYDOWN for its own input and never lets DefWindowProc turn Alt+F4 into a
 // close, so the key is dead. A low level keyboard hook sees it whatever the engine does with the
 // message queue, and the quit runs through the console command the game uses itself.
-namespace ui
+namespace engine
 {
-    constexpr uintptr_t nCmdExecuteText = 0x17FF0;
-    constexpr int32_t nExecAppend = 2;
+    constexpr uintptr_t nCbufExecuteText = 0x00420AC0;
+    constexpr uintptr_t nCbufExecuteTextUO = 0x00421FB0;
+    // The menu's Quit button runs it immediately, which is the path that exits cleanly in both games.
+    constexpr int32_t nExecNow = 0;
 }
 
-using fnCmdExecuteText = void(__cdecl*)(int32_t, const char*);
+using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static HHOOK hKeyHook{};
 
@@ -30,11 +32,13 @@ static bool IsForeground()
 
 static void Quit()
 {
-    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"uix86.dll"));
+    // Not the ui dll's wrapper for this. It only forwards here, it goes with the dll on a vid_restart,
+    // and the video menu hooks that wrapper, which leaves a jump where the fingerprint used to be.
+    const auto nExecuteText = ForGame(engine::nCbufExecuteText, engine::nCbufExecuteTextUO);
 
-    // Same fingerprint the resolution list checks, so a ui dll these offsets do not match is left alone.
-    if (nBase && memcmp(reinterpret_cast<void*>(nBase + ui::nCmdExecuteText), "\x8B\x44\x24\x08\x8B\x4C\x24\x04\x50\x51\x6A\x10", 12) == 0)
-        return reinterpret_cast<fnCmdExecuteText>(nBase + ui::nCmdExecuteText)(ui::nExecAppend, "quit\n");
+    // The exe arrives packed, so the engine's code only shows up once its own stub has run.
+    if (memcmp(reinterpret_cast<void*>(nExecuteText), "\x8B\x44\x24\x04\x83\xE8\x00\x74\x2D", 9) == 0)
+        return reinterpret_cast<fnCbufExecuteText>(nExecuteText)(engine::nExecNow, "quit");
 
     PostMessageW(GetForegroundWindow(), WM_CLOSE, 0, 0);
 }

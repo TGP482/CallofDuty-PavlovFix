@@ -21,14 +21,105 @@ import logging;
 
 namespace engine
 {
-    // sub esp,10 / fstp [esp+8] / fild vidWidth / fstp [esp] / push 0 / push 0 / call glOrtho, in
-    // RB_SetGL2D. Hooked on the call, where esp holds the six doubles.
-    constexpr uintptr_t nSetGL2DOrtho = 0x004CCC87;
-    constexpr uint8_t bSetGL2DOrtho[] = { 0xFF, 0x15 };
+    struct Addresses
+    {
+        // sub esp,10 / fstp [esp+8] / fild vidWidth / fstp [esp] / push 0 / push 0 / call glOrtho, in
+        // RB_SetGL2D. Hooked on the call, where esp holds the six doubles. United Offensive builds the
+        // frame differently and arrives at the call with the same six.
+        uintptr_t nSetGL2DOrtho;
 
-    // switch (*args): CL_CgameSystemCalls, every 2D coordinate cgame hands the renderer.
-    constexpr uintptr_t nCgameSyscall = 0x00401A50;
+        // switch (*args): CL_CgameSystemCalls, every 2D coordinate cgame hands the renderer.
+        uintptr_t nCgameSyscall;
+
+        // The message window restore copies only the saved line width into a grid row, so a row that
+        // is now wider keeps whatever was printed there before. Cleared here the way a linefeed does.
+        uintptr_t nRestoreLine;
+        uintptr_t nRestoreCheck;
+        uint8_t bRestoreLine[8];
+        uintptr_t nLineWidth;
+
+        // The shellshock blur, command 10 of the backend list. It lays the captured framebuffer back
+        // over 0,0 to vidWidth,vidHeight in raw pixels, which the widened 2D space then shrinks.
+        uintptr_t nBlurDraw;
+        uintptr_t nBlurCheck;
+
+        // The pointer cgame keeps its own state behind, the refdef fov the spread is measured
+        // against, and how far a tick is pulled back in.
+        uintptr_t nCgState;
+        uintptr_t nFovX;
+        uintptr_t nFovY;
+        uintptr_t nTickShrink;
+
+        // Offsets into the cgame dll, which is reloaded at a different base every vid_restart.
+        // Menu_PaintAll paints hud.menu, CG_DrawObjectivePointers the compass markers riding on it,
+        // and CG_DrawMissionObjectives the objectives list. Only draws inside these are edge anchored.
+        uintptr_t nMenuPaintAll;
+        uint8_t bMenuPaintAll[7];
+        uintptr_t nHudElements;
+
+        // Takes its argument in eax, so it is bracketed rather than wrapped.
+        uintptr_t nObjectivesBegin;
+        uintptr_t nObjectivesEnd;
+
+        // Past every early out, so the ironsight reticle and the letterbox bars stay outside, and the
+        // closing setcolor every path that drew anything reaches.
+        uintptr_t nCrosshairBegin;
+        uintptr_t nCrosshairEnd;
+
+        // Menu_UpdatePosition, and which register it takes the menu in.
+        uintptr_t nMenuUpdatePosition;
+        uint8_t bMenuUpdatePosition[12];
+        bool bMenuInEcx;
+
+        uintptr_t nMenus;
+        uintptr_t nMenuCount;
+        uintptr_t nMenuSize;
+        uintptr_t nMenuItemCount;
+        uintptr_t nMenuItems;
+        uintptr_t nItemTextScale;
+    };
+
+    constexpr Addresses kBase
+    {
+        0x004CCC87,
+        0x00401A50,
+        0x00408EB0, 0x00408EA8, { 0x8D, 0x14, 0x55, 0xA4, 0x35, 0x40, 0x01, 0x52 }, 0x014235B4,
+        0x004CE71A, 0x004CE716,
+        0x125668, 0x125734, 0x125738, 0x264,
+        0x3D3E0, { 0x83, 0xEC, 0x10, 0x85, 0xC0, 0x74, 0x0C }, 0x186F0,
+        0x1F570, 0x1F88A,
+        0x100BE, 0x1064C,
+        0x34670, { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A, 0x8B, 0x06, 0x8B, 0x4E, 0x04 }, false,
+        0x246380, 0xCEB20, 0x910, 0xC0, 0x510, 0xE0,
+    };
+
+    constexpr Addresses kUO
+    {
+        0x004D7DFC,
+        0x00401B80,
+        0x0040990C, 0x00409904, { 0x8D, 0x14, 0x55, 0x04, 0xD6, 0x8C, 0x04, 0x52 }, 0x048ED614,
+        0x004D9926, 0x004D9922,
+        0x275DF0, 0x275EC0, 0x275EC4, 0x2C0,
+        0x46760, { 0x83, 0xEC, 0x34, 0x85, 0xC0, 0x74, 0x0C }, 0x1FAC0,
+        0x26CB0, 0x26FCA,
+        0x119E6, 0x11F7C,
+        0x3D110, { 0x51, 0x57, 0x33, 0xFF, 0x3B, 0xCF, 0x0F, 0x84, 0x8A, 0x00, 0x00, 0x00 }, true,
+        0x13F0E0, 0x13D4F8, 0x920, 0xC4, 0x520, 0xE4,
+    };
+
+    // The same in both builds.
+    constexpr uint8_t bSetGL2DOrtho[] = { 0xFF, 0x15 };
     constexpr uint8_t bCgameSyscall[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8 };
+    constexpr uint8_t bBlurDraw[] = { 0x6A, 0x00, 0x6A, 0x00, 0xE8 };
+    constexpr uint8_t bHudElements[] = { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 };
+    constexpr uint8_t bObjectivesBegin[] = { 0x83, 0xEC, 0x74, 0x53, 0x56, 0x57 };
+    constexpr uint8_t bObjectivesEnd[] = { 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x74, 0xC3 };
+    constexpr uint8_t bCrosshairBegin[] = { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 };
+    constexpr uint8_t bCrosshairEnd[] = { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 };
+
+    constexpr uintptr_t nMenuPaintAllCheck = 5;
+    constexpr uintptr_t nHudElementsCheck = 5;
+    constexpr uintptr_t nWindowName = 0x20;
 
     constexpr intptr_t nTextWidth     = 0x35;
     constexpr intptr_t nDrawText      = 0x37;
@@ -36,13 +127,6 @@ namespace engine
     constexpr intptr_t nRotatedPic    = 0x4D;
     constexpr intptr_t nRotatedQuad   = 0x4E;
     constexpr intptr_t nGetGlconfig   = 0x50;
-
-    // The pointer cgame keeps its own state behind, how far a tick is pulled back in, and the
-    // refdef fov the spread is measured against.
-    constexpr uintptr_t nCgState = 0x125668;
-    constexpr uintptr_t nFovX = 0x125734;
-    constexpr uintptr_t nFovY = 0x125738;
-    constexpr uintptr_t nTickShrink = 0x264;
 
     constexpr uintptr_t nGlconfigWidth  = 0x84;
     constexpr uintptr_t nGlconfigHeight = 0x88;
@@ -53,60 +137,9 @@ namespace engine
     constexpr intptr_t nSubtitleWindow = 0x1F;
 
     constexpr intptr_t nUiMouseEvent = 4;
-
-    // The message window restore copies only the saved line width into a grid row, so a row that
-    // is now wider keeps whatever was printed there before. Cleared here the way a linefeed does.
-    constexpr uintptr_t nRestoreLine = 0x00408EB0;
-    constexpr uintptr_t nRestoreCheck = 0x00408EA8;
-    constexpr uint8_t bRestoreLine[] = { 0x8D, 0x14, 0x55, 0xA4, 0x35, 0x40, 0x01, 0x52 };
-
-    constexpr uintptr_t nLineWidth = 0x014235B4;
-
-    // The shellshock blur, command 10 of the backend list. It lays the captured framebuffer back
-    // over 0,0 to vidWidth,vidHeight in raw pixels, which the widened 2D space then shrinks.
-    constexpr uintptr_t nBlurDraw = 0x004CE71A;
-    constexpr uintptr_t nBlurCheck = 0x004CE716;
-    constexpr uint8_t bBlurDraw[] = { 0x6A, 0x00, 0x6A, 0x00, 0xE8 };
-
-    // Offsets into cgamex86, which is reloaded at a different base every vid_restart.
-    // Menu_PaintAll paints hud.menu, CG_DrawObjectivePointers the compass markers riding on it,
-    // and CG_DrawMissionObjectives the objectives list. Only draws inside these are edge anchored.
-    constexpr uintptr_t nMenuPaintAll = 0x3D3E0;
-    constexpr uint8_t bMenuPaintAll[] = { 0x83, 0xEC, 0x10, 0x85, 0xC0, 0x74, 0x0C };
-    constexpr uintptr_t nMenuPaintAllCheck = 5;
-
-    constexpr uintptr_t nHudElements = 0x186F0;
-    constexpr uint8_t bHudElements[] = { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 };
-    constexpr uintptr_t nHudElementsCheck = 5;
-
-    // Takes its argument in eax, so it is bracketed rather than wrapped.
-    constexpr uintptr_t nObjectivesBegin = 0x1F570;
-    constexpr uint8_t bObjectivesBegin[] = { 0x83, 0xEC, 0x74, 0x53, 0x56, 0x57 };
-
-    constexpr uintptr_t nObjectivesEnd = 0x1F88A;
-    constexpr uint8_t bObjectivesEnd[] = { 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x74, 0xC3 };
-
-    // Past every early out, so the ironsight reticle and the letterbox bars stay outside.
-    constexpr uintptr_t nCrosshairBegin = 0x100BE;
-    constexpr uint8_t bCrosshairBegin[] = { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 };
-
-    // The closing setcolor, which every path that drew anything reaches.
-    constexpr uintptr_t nCrosshairEnd = 0x1064C;
-    constexpr uint8_t bCrosshairEnd[] = { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 };
-
-    // Menu_UpdatePosition, menu in esi.
-    // Menu_UpdatePosition, menu in esi.
-    constexpr uintptr_t nMenuUpdatePosition = 0x34670;
-    constexpr uint8_t bMenuUpdatePosition[] = { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A };
-
-    constexpr uintptr_t nMenus = 0x246380;
-    constexpr uintptr_t nMenuCount = 0xCEB20;
-    constexpr uintptr_t nMenuSize = 0x910;
-    constexpr uintptr_t nMenuItemCount = 0xC0;
-    constexpr uintptr_t nMenuItems = 0x510;
-    constexpr uintptr_t nWindowName = 0x20;
-    constexpr uintptr_t nItemTextScale = 0xE0;
 }
+
+static const auto& g = ForGame(engine::kBase, engine::kUO);
 
 // Xbox 360 hud.menu layout, pc values beside it. The 360 stretches its 640x480 layout over 16:9 and
 // draws the compass and stance icon 1.2x taller. Here sizes stay uniform and each element keeps the
@@ -279,8 +312,8 @@ static float TickShrink()
     if (!nCgameBase)
         return 0.0f;
 
-    const auto nState = *reinterpret_cast<uintptr_t*>(nCgameBase + engine::nCgState);
-    return nState ? *reinterpret_cast<float*>(nState + engine::nTickShrink) : 0.0f;
+    const auto nState = *reinterpret_cast<uintptr_t*>(nCgameBase + g.nCgState);
+    return nState ? *reinterpret_cast<float*>(nState + g.nTickShrink) : 0.0f;
 }
 
 // The engine sizes the gap with 640 / fov_x across and 480 / fov_y down, so it moves with the
@@ -293,7 +326,7 @@ static float SpreadScale(bool bVertical)
     if (!nCgameBase || fScreenHeight <= 0.0f)
         return 1.0f;
 
-    const auto nFov = bVertical ? engine::nFovY : engine::nFovX;
+    const auto nFov = bVertical ? g.nFovY : g.nFovX;
     const float fFov = *reinterpret_cast<float*>(nCgameBase + nFov);
 
     if (fFov <= 0.0f)
@@ -422,7 +455,19 @@ static void UiMain_Hook(SafetyHookContext& ctx)
 // tears the picture apart, so everything outside these keeps the centred 4:3 layout.
 static void UpdatePosition(uintptr_t nMenu)
 {
-    const auto pUpdate = nCgameBase + engine::nMenuUpdatePosition;
+    const auto pUpdate = nCgameBase + g.nMenuUpdatePosition;
+
+    if (g.bMenuInEcx)
+    {
+        __asm
+        {
+            mov ecx, nMenu
+            call pUpdate
+        }
+
+        return;
+    }
+
     __asm
     {
         push esi
@@ -468,8 +513,8 @@ static int32_t Side(float fLeft, float fRight)
 static void PlaceItems(uintptr_t nMenu, float fScale)
 {
     const auto* pMenu = reinterpret_cast<float*>(nMenu);
-    const auto nItems = *reinterpret_cast<int32_t*>(nMenu + engine::nMenuItemCount);
-    const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + engine::nMenuItems);
+    const auto nItems = *reinterpret_cast<int32_t*>(nMenu + g.nMenuItemCount);
+    const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + g.nMenuItems);
 
     float fMin[3] = { fVirtualWidth, fVirtualWidth, fVirtualWidth };
     float fMax[3] = { 0.0f, 0.0f, 0.0f };
@@ -508,11 +553,11 @@ static void PlaceItems(uintptr_t nMenu, float fScale)
 
 static void ApplyHudLayout()
 {
-    const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + engine::nMenuCount);
+    const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + g.nMenuCount);
 
     for (int32_t i = 0; i < nCount; ++i)
     {
-        const auto nMenu = nCgameBase + engine::nMenus + i * engine::nMenuSize;
+        const auto nMenu = nCgameBase + g.nMenus + i * g.nMenuSize;
         const auto* pLayout = FindLayout(nMenu);
         if (!pLayout)
             continue;
@@ -529,8 +574,8 @@ static void ApplyHudLayout()
         if (!pLayout->szTextItem)
             continue;
 
-        const auto nItems = *reinterpret_cast<int32_t*>(nMenu + engine::nMenuItemCount);
-        const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + engine::nMenuItems);
+        const auto nItems = *reinterpret_cast<int32_t*>(nMenu + g.nMenuItemCount);
+        const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + g.nMenuItems);
 
         for (int32_t j = 0; j < nItems; ++j)
         {
@@ -541,7 +586,7 @@ static void ApplyHudLayout()
             if (*pLayout->szTextItem && (!szItem || std::strcmp(szItem, pLayout->szTextItem)))
                 continue;
 
-            *reinterpret_cast<float*>(pItems[j] + engine::nItemTextScale) = bConsoleHud ? pLayout->fConsoleTextScale : pLayout->fTextScale;
+            *reinterpret_cast<float*>(pItems[j] + g.nItemTextScale) = bConsoleHud ? pLayout->fConsoleTextScale : pLayout->fTextScale;
         }
     }
 }
@@ -664,7 +709,7 @@ static SafetyHookMid* pRestoreLineHook = nullptr;
 static void RestoreLine_Hook(SafetyHookContext& ctx)
 {
     auto* pRow = *reinterpret_cast<uint16_t**>(ctx.esp);
-    const auto nWidth = *reinterpret_cast<int32_t*>(engine::nLineWidth);
+    const auto nWidth = *reinterpret_cast<int32_t*>(g.nLineWidth);
 
     if (!pRow || nWidth <= 0 || nWidth > 4096)
         return;
@@ -698,19 +743,19 @@ static void InstallHooks()
 {
     for (int32_t i = 0; i < 3000; ++i)
     {
-        if (Matches(engine::nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)) &&
-            Matches(engine::nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall)))
+        if (Matches(g.nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)) &&
+            Matches(g.nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall)))
         {
-            SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(engine::nSetGL2DOrtho), SetGL2D_Hook);
-            CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::nCgameSyscall), CgameSyscall_Hook);
+            SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSetGL2DOrtho), SetGL2D_Hook);
+            CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCgameSyscall), CgameSyscall_Hook);
 
-            if (Matches(engine::nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
-                pBlurDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(engine::nBlurDraw), BlurDraw_Hook));
+            if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
+                pBlurDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nBlurDraw), BlurDraw_Hook));
             else
                 LogWarn("Hud: shellshock blur draw not found");
 
-            if (Matches(engine::nRestoreCheck, engine::bRestoreLine, sizeof(engine::bRestoreLine)))
-                pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(engine::nRestoreLine), RestoreLine_Hook));
+            if (Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
+                pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nRestoreLine), RestoreLine_Hook));
             else
                 LogWarn("Hud: message restore not found");
 
@@ -737,27 +782,27 @@ public:
                 SwapBuffersHook = safetyhook::create_inline(reinterpret_cast<void*>(pSwap), SwapBuffers_Hook);
 
             // cgame is reloaded per map and per vid_restart, each time at a new base.
-            CallbackHandler::RegisterCallback(L"cgamex86.dll", []()
+            CallbackHandler::RegisterCallback(CgameDll(), []()
             {
-                const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"cgamex86.dll"));
+                const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
                 if (!nBase)
-                    return LogWarn("Hud: cgamex86 not loaded");
+                    return LogWarn("Hud: cgame not loaded");
 
-                const auto nMenus = nBase + engine::nMenuPaintAll;
-                const auto nElements = nBase + engine::nHudElements;
-                const auto nObjectivesBegin = nBase + engine::nObjectivesBegin;
-                const auto nObjectivesEnd = nBase + engine::nObjectivesEnd;
-                const auto nBegin = nBase + engine::nCrosshairBegin;
-                const auto nEnd = nBase + engine::nCrosshairEnd;
+                const auto nMenus = nBase + g.nMenuPaintAll;
+                const auto nElements = nBase + g.nHudElements;
+                const auto nObjectivesBegin = nBase + g.nObjectivesBegin;
+                const auto nObjectivesEnd = nBase + g.nObjectivesEnd;
+                const auto nBegin = nBase + g.nCrosshairBegin;
+                const auto nEnd = nBase + g.nCrosshairEnd;
 
-                if (!Matches(nMenus + engine::nMenuPaintAllCheck, engine::bMenuPaintAll, sizeof(engine::bMenuPaintAll)) ||
+                if (!Matches(nMenus + engine::nMenuPaintAllCheck, g.bMenuPaintAll, sizeof(g.bMenuPaintAll)) ||
                     !Matches(nElements + engine::nHudElementsCheck, engine::bHudElements, sizeof(engine::bHudElements)) ||
                     !Matches(nObjectivesBegin, engine::bObjectivesBegin, sizeof(engine::bObjectivesBegin)) ||
                     !Matches(nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)) ||
                     !Matches(nBegin, engine::bCrosshairBegin, sizeof(engine::bCrosshairBegin)) ||
                     !Matches(nEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)) ||
-                    !Matches(nBase + engine::nMenuUpdatePosition, engine::bMenuUpdatePosition, sizeof(engine::bMenuUpdatePosition)))
-                    return LogWarn("Hud: cgamex86 signatures not found");
+                    !Matches(nBase + g.nMenuUpdatePosition, g.bMenuUpdatePosition, sizeof(g.bMenuUpdatePosition)))
+                    return LogWarn("Hud: cgame signatures not found");
 
                 nCgameBase = nBase;
                 nHudDepth = 0;
@@ -775,15 +820,15 @@ public:
                     pCrosshairEndHook->enabled(), nBase, bConsoleHud);
             });
 
-            // uix86 is unloaded and reloaded at a new base over and over, so this hook is
+            // The ui dll is unloaded and reloaded at a new base over and over, so this hook is
             // abandoned rather than destroyed, same as the cgame ones.
-            CallbackHandler::RegisterCallback(L"uix86.dll", []()
+            CallbackHandler::RegisterCallback(UiDll(), []()
             {
-                const auto hUi = GetModuleHandleW(L"uix86.dll");
+                const auto hUi = GetModuleHandleW(UiDll());
                 const auto pMain = hUi ? GetProcAddress(hUi, "vmMain") : nullptr;
 
                 if (!pMain)
-                    return LogWarn("Hud: uix86 vmMain not found");
+                    return LogWarn("Hud: ui vmMain not found");
 
                 pUiMainHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(pMain), UiMain_Hook));
                 LogInfo("Hud: ui mouse hook {}", pUiMainHook->enabled());

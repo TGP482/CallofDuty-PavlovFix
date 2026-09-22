@@ -11,12 +11,20 @@ import logging;
 import settings;
 
 // com_maxfps cvar, +20h integer. Com_Frame waits whole milliseconds (144 gives 166), so it is zeroed and QPC limits instead.
-static constexpr uintptr_t nComMaxFps = 0x014E55C8;
-static constexpr size_t nCvarInteger = 0x20;
+// WinMain's call into Com_Frame is the hook site.
+struct GameAddresses
+{
+    uintptr_t nComMaxFps;
+    uintptr_t nComFrameCall;
+    uint8_t bComFrameCall[5];
+};
 
-// WinMain's call into Com_Frame.
-static constexpr uintptr_t nComFrameCall = 0x00452F06;
-static constexpr uint8_t ComFrameCallBytes[] = { 0xE8, 0x85, 0xD7, 0xFD, 0xFF };
+static constexpr GameAddresses kBase{ 0x014E55C8, 0x00452F06, { 0xE8, 0x85, 0xD7, 0xFD, 0xFF } };
+static constexpr GameAddresses kUO{ 0x048070A8, 0x004551F1, { 0xE8, 0x1A, 0xD3, 0xFD, 0xFF } };
+
+static const auto& g = ForGame(kBase, kUO);
+
+static constexpr size_t nCvarInteger = 0x20;
 
 enum MaxFrameRateSetting
 {
@@ -89,7 +97,7 @@ static void __cdecl ComFrame_Hook()
 
     if (nSetting != MAXFPS_UNLOCKED)
     {
-        if (const auto pCvar = *reinterpret_cast<uint8_t**>(nComMaxFps))
+        if (const auto pCvar = *reinterpret_cast<uint8_t**>(g.nComMaxFps))
             *reinterpret_cast<int32_t*>(pCvar + nCvarInteger) = 0;
 
         WaitForDeadline();
@@ -100,11 +108,11 @@ static void __cdecl ComFrame_Hook()
 
 static void HookComFrame()
 {
-    const auto p = reinterpret_cast<uint8_t*>(nComFrameCall);
-    for (int32_t i = 0; i < 3000 && memcmp(p, ComFrameCallBytes, sizeof(ComFrameCallBytes)) != 0; ++i)
+    const auto p = reinterpret_cast<uint8_t*>(g.nComFrameCall);
+    for (int32_t i = 0; i < 3000 && memcmp(p, g.bComFrameCall, sizeof(g.bComFrameCall)) != 0; ++i)
         Sleep(5);
 
-    if (memcmp(p, ComFrameCallBytes, sizeof(ComFrameCallBytes)) != 0)
+    if (memcmp(p, g.bComFrameCall, sizeof(g.bComFrameCall)) != 0)
         return LogWarn("MaxFrameRate: Com_Frame call not found, limiter off");
 
     ComFrame = reinterpret_cast<fnComFrame>(injector::GetBranchDestination(p).as_int());

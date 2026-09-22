@@ -13,21 +13,83 @@ import logging;
 // world, so it is scaled in view space instead, which is what a second projection would do to it.
 namespace cgame
 {
+    struct Pattern
+    {
+        const uint8_t* pBytes;
+        const char* szMask;
+        size_t nLength;
+    };
+
     // push ecx, fld cg_fov, fcom: CG_CalcFov. The cvar address comes out of the fld.
     constexpr uint8_t bCalcFov[] = { 0x51, 0xD9, 0x05, 0, 0, 0, 0, 0xD8, 0x15 };
     constexpr char szCalcFovMask[] = "xxx????xx";
+
+    // United Offensive loads a global between the fld and the fcom.
+    constexpr uint8_t bCalcFovUO[] = { 0x51, 0xD9, 0x05, 0, 0, 0, 0, 0xA1, 0, 0, 0, 0, 0xD8, 0x15 };
+    constexpr char szCalcFovMaskUO[] = "xxx????x????xx";
 
     // lea eax,[esp+18], push eax, push 3e, call: the view weapon handed to R_AddRefEntityToScene.
     constexpr uint8_t bSubmitWeapon[] = { 0x8D, 0x44, 0x24, 0x18, 0x50, 0x6A, 0x3E, 0xFF, 0x15 };
     constexpr char szSubmitWeaponMask[] = "xxxxxxxxx";
 
-    constexpr uintptr_t nViewOrigin      = 0x12573C;
-    constexpr uintptr_t nViewAxis        = 0x125748;
+    // The same call with the entity further down the frame: lea ecx,[esp+a8], push ecx, push 3e.
+    constexpr uint8_t bSubmitWeaponUO[] = { 0x8D, 0x8C, 0x24, 0xA8, 0x00, 0x00, 0x00, 0x51, 0x6A, 0x3E, 0xFF, 0x15 };
+    constexpr char szSubmitWeaponMaskUO[] = "xxxxxxxxxxxx";
 
-    constexpr uintptr_t nWeaponStackSlot = 0x18;
-    constexpr uintptr_t nEntAxis         = 0x1C;
-    constexpr uintptr_t nEntScaledAxes   = 0x40;
-    constexpr uintptr_t nEntOrigin       = 0x44;
+    // United Offensive's CG_CalcFov is not a pure read: it keeps a zoom blend record and the zoom
+    // state of the last call in these, and writes them every time it runs.
+    constexpr uintptr_t aCalcFovStateUO[] =
+    {
+        0x2767A0, 0x2767A4, 0x2767A8, 0x2767AC, 0xE528C, 0xE5300, 0xE5314, 0xE5318
+    };
+
+    struct Offsets
+    {
+        Pattern CalcFov;
+        Pattern SubmitWeapon;
+        uintptr_t nViewOrigin;
+        uintptr_t nViewAxis;
+        uintptr_t nWeaponStackSlot;
+        const uintptr_t* pCalcFovState;
+        size_t nCalcFovStateCount;
+    };
+
+    constexpr Offsets BaseGame =
+    {
+        { bCalcFov, szCalcFovMask, sizeof(bCalcFov) },
+        { bSubmitWeapon, szSubmitWeaponMask, sizeof(bSubmitWeapon) },
+        0x12573C,
+        0x125748,
+        0x18,
+        nullptr,
+        0,
+    };
+
+    constexpr Offsets UnitedOffensive =
+    {
+        { bCalcFovUO, szCalcFovMaskUO, sizeof(bCalcFovUO) },
+        { bSubmitWeaponUO, szSubmitWeaponMaskUO, sizeof(bSubmitWeaponUO) },
+        0x275EC8,
+        0x275ED4,
+        0xA8,
+        aCalcFovStateUO,
+        std::size(aCalcFovStateUO),
+    };
+
+    // glConfig vidWidth and vidHeight, in the engine rather than the dll.
+    struct Screen
+    {
+        uintptr_t nVidWidth;
+        uintptr_t nVidHeight;
+    };
+
+    constexpr Screen ScreenBase { 0x015347C4, 0x015347C8 };
+    constexpr Screen ScreenUO   { 0x047BE104, 0x047BE108 };
+
+    // refEntity, unchanged between the two.
+    constexpr uintptr_t nEntAxis       = 0x1C;
+    constexpr uintptr_t nEntScaledAxes = 0x40;
+    constexpr uintptr_t nEntOrigin     = 0x44;
 }
 
 static constexpr float fHalfDegToRad = 0.0087266462f;
@@ -38,10 +100,11 @@ static uintptr_t nCgameBase = 0;
 static float* pFovCvar = nullptr;
 static float(__cdecl* CalcFov)() = nullptr;
 static bool bWantGunFov = false;
+static const cgame::Offsets* pOffsets = &cgame::BaseGame;
 // cgame is reloaded at a new base every map and every vid_restart, and a hook that is destroyed
 // writes its saved bytes back to the address it patched, which by then belongs to whatever the
 // engine allocated in the freed range. These are abandoned instead of destroyed.
-static SafetyHookMid* pCalcFovHook = nullptr;
+static SafetyHookInline* pCalcFovHook = nullptr;
 static SafetyHookMid* pSubmitHook = nullptr;
 
 static uint8_t* FindInModule(HMODULE hModule, const uint8_t* pBytes, const char* szMask, size_t nLength)
@@ -64,11 +127,34 @@ static uint8_t* FindInModule(HMODULE hModule, const uint8_t* pBytes, const char*
     return nullptr;
 }
 
+// The engine holds the horizontal fov and derives the vertical one from the aspect, so anything
+// wider than 16:9 loses height instead of gaining width. Past that the width is added back.
+static float Widen(float fFov)
+{
+    const auto& screen = ForGame(cgame::ScreenBase, cgame::ScreenUO);
+    const auto nWidth = *reinterpret_cast<int32_t*>(screen.nVidWidth);
+    const auto nHeight = *reinterpret_cast<int32_t*>(screen.nVidHeight);
+
+    if (fFov <= 0.0f || nWidth <= 0 || nHeight <= 0)
+        return fFov;
+
+    const auto fAspect = static_cast<float>(nWidth) / static_cast<float>(nHeight);
+    constexpr auto fReference = 16.0f / 9.0f;
+
+    if (fAspect <= fReference)
+        return fFov;
+
+    // 160 is the engine's own ceiling.
+    return (std::min)(std::atan(std::tan(fFov * fHalfDegToRad) * (fAspect / fReference)) / fHalfDegToRad, 160.0f);
+}
+
 // The engine syncs the cvar back every frame, so it is written on the way into every read of it.
-static void CalcFov_Hook(SafetyHookContext&)
+static float __cdecl CalcFov_Hook()
 {
     if (pFovCvar)
         *pFovCvar = bWantGunFov ? fViewmodelFieldOfView : fFieldOfView;
+
+    return Widen(pCalcFovHook->ccall<float>());
 }
 
 // CG_CalcFov also lerps toward the weapon's ironsight fov, so running it a second time off the
@@ -82,11 +168,22 @@ static float Scale()
         return 1.0f;
 
     bBusy = true;
+
+    // The United Offensive one writes its zoom state on every call, so the pair of calls below is
+    // undone on the way out and the frame keeps what the game's own call left.
+    uint32_t aState[std::size(cgame::aCalcFovStateUO)]{};
+    for (size_t i = 0; i < pOffsets->nCalcFovStateCount; ++i)
+        aState[i] = *reinterpret_cast<uint32_t*>(nCgameBase + pOffsets->pCalcFovState[i]);
+
     const float fWorld = CalcFov();
 
     bWantGunFov = true;
     const float fGun = CalcFov();
     bWantGunFov = false;
+
+    for (size_t i = 0; i < pOffsets->nCalcFovStateCount; ++i)
+        *reinterpret_cast<uint32_t*>(nCgameBase + pOffsets->pCalcFovState[i]) = aState[i];
+
     bBusy = false;
 
     if (fGun <= 0.0f)
@@ -109,13 +206,13 @@ static void ScaleAcrossView(float* pVec, const float* pRight, const float* pUp, 
 static void SubmitWeapon_Hook(SafetyHookContext& ctx)
 {
     const float fScale = Scale();
-    const uintptr_t nEntity = ctx.esp + cgame::nWeaponStackSlot;
+    const uintptr_t nEntity = ctx.esp + pOffsets->nWeaponStackSlot;
 
     if (fScale != 1.0f)
     {
-        const auto* pViewOrigin = reinterpret_cast<const float*>(nCgameBase + cgame::nViewOrigin);
-        const auto* pRight = reinterpret_cast<const float*>(nCgameBase + cgame::nViewAxis + 12);
-        const auto* pUp = reinterpret_cast<const float*>(nCgameBase + cgame::nViewAxis + 24);
+        const auto* pViewOrigin = reinterpret_cast<const float*>(nCgameBase + pOffsets->nViewOrigin);
+        const auto* pRight = reinterpret_cast<const float*>(nCgameBase + pOffsets->nViewAxis + 12);
+        const auto* pUp = reinterpret_cast<const float*>(nCgameBase + pOffsets->nViewAxis + 24);
 
         auto* pAxis = reinterpret_cast<float*>(nEntity + cgame::nEntAxis);
         auto* pOrigin = reinterpret_cast<float*>(nEntity + cgame::nEntOrigin);
@@ -143,25 +240,27 @@ public:
             BindFloat(fFieldOfView, PREF_FIELDOFVIEW);
             BindFloat(fViewmodelFieldOfView, PREF_VIEWMODELFIELDOFVIEW);
 
-            CallbackHandler::RegisterCallback(L"cgamex86.dll", []()
+            pOffsets = &ForGame(cgame::BaseGame, cgame::UnitedOffensive);
+
+            CallbackHandler::RegisterCallback(CgameDll(), []()
             {
-                const auto hCgame = GetModuleHandleW(L"cgamex86.dll");
+                const auto hCgame = GetModuleHandleW(CgameDll());
                 if (!hCgame)
                     return;
 
                 nCgameBase = reinterpret_cast<uintptr_t>(hCgame);
 
-                auto* pCalcFov = FindInModule(hCgame, cgame::bCalcFov, cgame::szCalcFovMask, sizeof(cgame::bCalcFov));
-                auto* pSubmit = FindInModule(hCgame, cgame::bSubmitWeapon, cgame::szSubmitWeaponMask, sizeof(cgame::bSubmitWeapon));
+                auto* pCalcFov = FindInModule(hCgame, pOffsets->CalcFov.pBytes, pOffsets->CalcFov.szMask, pOffsets->CalcFov.nLength);
+                auto* pSubmit = FindInModule(hCgame, pOffsets->SubmitWeapon.pBytes, pOffsets->SubmitWeapon.szMask, pOffsets->SubmitWeapon.nLength);
 
                 if (!pCalcFov || !pSubmit)
-                    return LogWarn("Fov: cgamex86 signatures not found, CG_CalcFov {}, view weapon {}",
+                    return LogWarn("Fov: cgame signatures not found, CG_CalcFov {}, view weapon {}",
                         static_cast<void*>(pCalcFov), static_cast<void*>(pSubmit));
 
                 pFovCvar = *reinterpret_cast<float**>(pCalcFov + 3);
                 CalcFov = reinterpret_cast<float(__cdecl*)()>(pCalcFov);
 
-                pCalcFovHook = new SafetyHookMid(safetyhook::create_mid(pCalcFov, CalcFov_Hook));
+                pCalcFovHook = new SafetyHookInline(safetyhook::create_inline(pCalcFov, CalcFov_Hook));
                 pSubmitHook = new SafetyHookMid(safetyhook::create_mid(pSubmit, SubmitWeapon_Hook));
 
                 LogInfo("Fov: {:g} gameplay, {:g} viewmodel, CG_CalcFov {} cvar {} weapon {}, hooks {} {}",

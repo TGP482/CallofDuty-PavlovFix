@@ -204,6 +204,26 @@ T GetExeModuleName()
         return moduleFileName.substr(moduleFileName.find_last_of(L"/\\") + 1);
 }
 
+// United Offensive ships its own exe and its own copies of the three game dlls.
+export inline bool IsUnitedOffensive()
+{
+    static const bool bUO = []()
+    {
+        const auto szName = GetExeModuleName<std::string>();
+        return szName.find("UO") != std::string::npos || szName.find("uo") != std::string::npos;
+    }();
+
+    return bUO;
+}
+
+export inline const wchar_t* GameDll() { return IsUnitedOffensive() ? L"uo_gamex86.dll" : L"gamex86.dll"; }
+export inline const wchar_t* CgameDll() { return IsUnitedOffensive() ? L"uo_cgamex86.dll" : L"cgamex86.dll"; }
+export inline const wchar_t* UiDll() { return IsUnitedOffensive() ? L"uo_uix86.dll" : L"uix86.dll"; }
+
+// Picks between a base game value and its United Offensive counterpart.
+export template<class T>
+const T& ForGame(const T& base, const T& uo) { return IsUnitedOffensive() ? uo : base; }
+
 export inline bool IsModuleUAL(HMODULE mod)
 {
     return GetProcAddress(mod, "IsUltimateASILoader") != NULL;

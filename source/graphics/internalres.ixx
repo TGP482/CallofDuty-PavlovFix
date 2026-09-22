@@ -18,20 +18,40 @@ import logging;
 // lands in a framebuffer object of that size and GLimp_EndFrame scales it out into the window.
 namespace engine
 {
-    // GLW_CreateWindow(hinstance, width, height, colorbits, fullscreen). The GL context is created
-    // and made current inside it, so it returns 1 with one ready to build against.
-    constexpr uintptr_t nCreateWindow = 0x004FD810;
-    constexpr uint8_t bCreateWindow[] = { 0xA1, 0xE0, 0x9C, 0x3F, 0x01, 0x83, 0xEC, 0x38 };
+    struct Addresses
+    {
+        // GLW_CreateWindow(hinstance, width, height, colorbits, fullscreen). The GL context is created
+        // and made current inside it, so it returns 1 with one ready to build against. United Offensive
+        // keeps fullscreen off the stack and takes it in EAX instead.
+        uintptr_t nCreateWindow;
+        uint8_t bCreateWindow[14];
 
-    // GLimp_EndFrame, past the last draw and ahead of SwapBuffers.
-    constexpr uintptr_t nEndFrame = 0x004FFB40;
-    constexpr uint8_t bEndFrame[] = { 0xA1, 0xF8, 0x46, 0x53, 0x01, 0x8B, 0x48, 0x14 };
+        // GLimp_EndFrame, past the last draw and ahead of SwapBuffers.
+        uintptr_t nEndFrame;
+        uint8_t bEndFrame[8];
 
-    // glConfig vidWidth, vidHeight, windowAspect.
-    constexpr uintptr_t nVidWidth = 0x015347C4;
-    constexpr uintptr_t nVidHeight = 0x015347C8;
-    constexpr uintptr_t nWindowAspect = 0x015347CC;
+        // glConfig vidWidth, vidHeight, windowAspect.
+        uintptr_t nVidWidth;
+        uintptr_t nVidHeight;
+        uintptr_t nWindowAspect;
+    };
+
+    constexpr Addresses kBase
+    {
+        0x004FD810, { 0xA1, 0xE0, 0x9C, 0x3F, 0x01, 0x83, 0xEC, 0x38, 0x53, 0x55, 0x56, 0x33, 0xF6, 0x3B },
+        0x004FFB40, { 0xA1, 0xF8, 0x46, 0x53, 0x01, 0x8B, 0x48, 0x14 },
+        0x015347C4, 0x015347C8, 0x015347CC,
+    };
+
+    constexpr Addresses kUO
+    {
+        0x00502EA0, { 0x83, 0xEC, 0x38, 0x53, 0x55, 0x56, 0x57, 0x8B, 0xF0, 0xA1, 0x8C, 0x08, 0x7C, 0x03 },
+        0x00505090, { 0xA1, 0x38, 0xE0, 0x7B, 0x04, 0x8B, 0x48, 0x14 },
+        0x047BE104, 0x047BE108, 0x047BE10C,
+    };
 }
+
+static const auto& g = ForGame(engine::kBase, engine::kUO);
 
 static constexpr GLenum nFramebuffer         = 0x8D40;
 static constexpr GLenum nReadFramebuffer     = 0x8CA8;
@@ -280,10 +300,9 @@ static void APIENTRY ReadBuffer_Hook(GLenum nBuffer)
     ReadBufferHook.stdcall<void>(Translate(nBuffer));
 }
 
-static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_t nHeight, int32_t nColorBits, int32_t nFullscreen)
+// Runs on the way back out of the engine's window code, with the context current.
+static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
 {
-    const auto nResult = CreateWindowHook.ccall<int32_t>(hInstance, nWidth, nHeight, nColorBits, nFullscreen);
-
     Destroy();
     hContext = wglGetCurrentContext();
 
@@ -318,9 +337,9 @@ static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_
         return nResult;
     }
 
-    *reinterpret_cast<int32_t*>(engine::nVidWidth) = nX;
-    *reinterpret_cast<int32_t*>(engine::nVidHeight) = nY;
-    *reinterpret_cast<float*>(engine::nWindowAspect) = static_cast<float>(nX) / static_cast<float>(nY);
+    *reinterpret_cast<int32_t*>(g.nVidWidth) = nX;
+    *reinterpret_cast<int32_t*>(g.nVidHeight) = nY;
+    *reinterpret_cast<float*>(g.nWindowAspect) = static_cast<float>(nX) / static_cast<float>(nY);
 
     bActive = true;
     Bind();
@@ -329,6 +348,42 @@ static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_
         nSamples, nWantFilter == 0 ? "point" : "bilinear");
 
     return nResult;
+}
+
+static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_t nHeight, int32_t nColorBits, int32_t nFullscreen)
+{
+    return Setup(CreateWindowHook.ccall<int32_t>(hInstance, nWidth, nHeight, nColorBits, nFullscreen), nWidth, nHeight);
+}
+
+static uintptr_t nCreateWindowTrampoline = 0;
+
+// United Offensive carries fullscreen in EAX, which a C hook would overwrite before the original ever
+// sees it, so the four stack arguments and EAX are handed over untouched and the work follows on the
+// way back. Arguments sit at ebp+8 through ebp+0x14.
+__declspec(naked) static int32_t __cdecl CreateWindowUO_Hook()
+{
+    __asm
+    {
+        push ebp
+        mov ebp, esp
+        push esi
+        mov esi, eax
+        push dword ptr [ebp + 0x14]
+        push dword ptr [ebp + 0x10]
+        push dword ptr [ebp + 0x0C]
+        push dword ptr [ebp + 0x08]
+        mov eax, esi
+        call nCreateWindowTrampoline
+        add esp, 0x10
+        push dword ptr [ebp + 0x10]
+        push dword ptr [ebp + 0x0C]
+        push eax
+        call Setup
+        add esp, 0xC
+        pop esi
+        pop ebp
+        ret
+    }
 }
 
 static void __cdecl EndFrame_Hook()
@@ -345,16 +400,18 @@ static void __cdecl EndFrame_Hook()
 
 static void HookEngine()
 {
-    const auto pCreateWindow = reinterpret_cast<uint8_t*>(engine::nCreateWindow);
-    const auto pEndFrame = reinterpret_cast<uint8_t*>(engine::nEndFrame);
+    const auto pCreateWindow = reinterpret_cast<uint8_t*>(g.nCreateWindow);
+    const auto pEndFrame = reinterpret_cast<uint8_t*>(g.nEndFrame);
+    const auto pHook = IsUnitedOffensive() ? reinterpret_cast<void*>(&CreateWindowUO_Hook) : reinterpret_cast<void*>(&CreateWindow_Hook);
 
     // The exe arrives packed, so the engine's code only shows up once its own stub has run.
     for (int32_t i = 0; i < 3000; ++i)
     {
-        if (memcmp(pCreateWindow, engine::bCreateWindow, sizeof(engine::bCreateWindow)) == 0 &&
-            memcmp(pEndFrame, engine::bEndFrame, sizeof(engine::bEndFrame)) == 0)
+        if (memcmp(pCreateWindow, g.bCreateWindow, sizeof(g.bCreateWindow)) == 0 &&
+            memcmp(pEndFrame, g.bEndFrame, sizeof(g.bEndFrame)) == 0)
         {
-            CreateWindowHook = safetyhook::create_inline(pCreateWindow, CreateWindow_Hook);
+            CreateWindowHook = safetyhook::create_inline(pCreateWindow, pHook);
+            nCreateWindowTrampoline = reinterpret_cast<uintptr_t>(CreateWindowHook.original<void*>());
             EndFrameHook = safetyhook::create_inline(pEndFrame, EndFrame_Hook);
             return;
         }

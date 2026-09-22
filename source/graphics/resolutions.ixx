@@ -13,21 +13,29 @@ import logging;
 
 namespace ui
 {
-    constexpr uintptr_t nItemParseCvarFloatList = 0x16790;
-    constexpr uintptr_t nCvarSet                = 0x17F20;
-    constexpr uintptr_t nCvarVariableValue      = 0x17F40;
-    constexpr uintptr_t nCmdExecuteText         = 0x17FF0;
+    struct Addresses
+    {
+        uintptr_t nItemParseCvarFloatList;
+        uintptr_t nCvarSet;
+        uintptr_t nCvarVariableValue;
+        uintptr_t nCmdExecuteText;
 
-    constexpr size_t nItemCvar     = 0x118;  // char*
-    constexpr size_t nItemTypeData = 0x254;  // multiDef_t*
+        size_t nItemCvar;      // char*
+        size_t nItemTypeData;  // multiDef_t*
+    };
+
+    constexpr Addresses kBase{ 0x16790, 0x17F20, 0x17F40, 0x17FF0, 0x118, 0x254 };
+    constexpr Addresses kUO  { 0x16DE0, 0x18600, 0x18620, 0x186D0, 0x11C, 0x258 };
 
     // multiDef_t: strings[32], strs[32], values[32], count, strDef. Those arrays are indexed at fixed
-    // offsets, so 32 entries is a hard ceiling.
+    // offsets, so 32 entries is a hard ceiling. Unchanged in United Offensive.
     constexpr size_t nMultiStrings = 0x000;
     constexpr size_t nMultiValues  = 0x100;
     constexpr size_t nMultiCount   = 0x180;
     constexpr size_t nMultiMax     = 32;
 }
+
+static const auto& g = ForGame(ui::kBase, ui::kUO);
 
 using fnCvarSet           = void(__cdecl*)(const char*, const char*);
 using fnCvarVariableValue = float(__cdecl*)(const char*);
@@ -55,6 +63,7 @@ static constexpr std::pair<int32_t, int32_t> StockModes[] =
 {
     { 320, 240 }, { 400, 300 }, { 512, 384 }, { 640, 480 }, { 800, 600 }, { 960, 720 },
     { 1024, 768 }, { 1152, 864 }, { 1280, 1024 }, { 1600, 1200 }, { 2048, 1536 }, { 856, 480 },
+    { 1920, 1200 },
 };
 
 static void BuildModes()
@@ -145,11 +154,11 @@ static void __cdecl CmdExecuteText_Hook(int32_t nWhen, const char* szText)
 
 static void FillList(uint8_t* pItem)
 {
-    const auto szCvar = *reinterpret_cast<const char**>(pItem + ui::nItemCvar);
+    const auto szCvar = *reinterpret_cast<const char**>(pItem + g.nItemCvar);
     if (!szCvar || strcmp(szCvar, "ui_r_mode") != 0)
         return;
 
-    const auto pMulti = *reinterpret_cast<uint8_t**>(pItem + ui::nItemTypeData);
+    const auto pMulti = *reinterpret_cast<uint8_t**>(pItem + g.nItemTypeData);
     if (!pMulti || Modes.empty())
         return;
 
@@ -174,26 +183,29 @@ static int32_t __cdecl ItemParseCvarFloatList_Hook(uint8_t* pItem, int32_t nHand
 
 static void HookUI()
 {
-    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"uix86.dll"));
+    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
     if (!nBase)
         return;
 
     // Fingerprints, so a ui dll that is not the one these offsets came from is left alone.
-    if (memcmp(reinterpret_cast<void*>(nBase + ui::nItemParseCvarFloatList), "\x81\xEC\x14\x04\x00\x00", 6) != 0 ||
-        memcmp(reinterpret_cast<void*>(nBase + ui::nCmdExecuteText), "\x8B\x44\x24\x08\x8B\x4C\x24\x04\x50\x51\x6A\x10", 12) != 0)
-        return LogWarn("Resolutions: uix86.dll is not the expected build, video menu left alone");
+    if (memcmp(reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList), "\x81\xEC\x14\x04\x00\x00", 6) != 0 ||
+        memcmp(reinterpret_cast<void*>(nBase + g.nCmdExecuteText), "\x8B\x44\x24\x08\x8B\x4C\x24\x04\x50\x51\x6A\x10", 12) != 0)
+        return LogWarn("Resolutions: the ui dll is not the expected build, video menu left alone");
 
-    Cvar_Set = reinterpret_cast<fnCvarSet>(nBase + ui::nCvarSet);
-    Cvar_VariableValue = reinterpret_cast<fnCvarVariableValue>(nBase + ui::nCvarVariableValue);
+    Cvar_Set = reinterpret_cast<fnCvarSet>(nBase + g.nCvarSet);
+    Cvar_VariableValue = reinterpret_cast<fnCvarVariableValue>(nBase + g.nCvarVariableValue);
 
-    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + ui::nItemParseCvarFloatList), ItemParseCvarFloatList_Hook));
-    pExecuteTextHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + ui::nCmdExecuteText), CmdExecuteText_Hook));
+    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList), ItemParseCvarFloatList_Hook));
+    pExecuteTextHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + g.nCmdExecuteText), CmdExecuteText_Hook));
 }
 
-// No config.cfg means a fresh install, where the game would otherwise come up at its default mode.
+// No config means a fresh install, where the game would otherwise come up at its default mode.
+static constexpr auto szConfig = L"Main\\config.cfg";
+static constexpr auto szConfigUO = L"uo\\uoconfig.cfg";
+
 static void DefaultToDesktop()
 {
-    if (std::filesystem::exists(GetExeModulePath() / "Main" / "config.cfg"))
+    if (std::filesystem::exists(GetExeModulePath() / ForGame(szConfig, szConfigUO)))
         return;
 
     DEVMODEW mode{};
@@ -216,7 +228,7 @@ public:
             DefaultToDesktop();
 
             // The engine loads the ui dll long after this, and again on every vid_restart.
-            CallbackHandler::RegisterCallback(L"uix86.dll", HookUI);
+            CallbackHandler::RegisterCallback(UiDll(), HookUI);
         };
     }
 } Resolutions;

@@ -5,6 +5,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Game Setup
 - After downloading Call of Duty: Pavlov Fix, extract the contents to your Call of Duty directory and overwrite all existing files when prompted.
 - You can adjust the mod settings inside `PavlovFix.ini` located in the `plugins` folder.
+- Both the base game and the United Offensive expansion are supported, with the same settings applying to each.
 
 ## Features
 
