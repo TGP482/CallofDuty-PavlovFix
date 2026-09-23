@@ -61,6 +61,8 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   </table>
 </div>
 
+- **Volumetric Fog** - Adds height fog along the ground and sunlight scattering through the air, with light shafts through trees and buildings.
+
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
@@ -80,6 +82,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
 - **Stance Toggles** - The crouch and prone keys also leave their stance, instead of standing up with the jump key only.
+- **Menu Option Cycling** - Menu options now cycle both ways with the left and right arrow keys or the D-pad, instead of forward only with a click.
 
 ### Controller
 - **Controller Support** - Added full XInput controller support, which the PC release never had.

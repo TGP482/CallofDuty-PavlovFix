@@ -140,7 +140,15 @@ namespace ui
     constexpr int32_t nMenuBriefing = 15;
 
     constexpr int32_t nTypeListBox = 6;
+    constexpr int32_t nTypeYesNo = 11;
+    constexpr int32_t nTypeMulti = 12;
     constexpr int32_t nFlagFocus = 2;
+
+    // multiDef_t, the same in both games.
+    constexpr size_t nMultiStrings = 0x000;
+    constexpr size_t nMultiLabels  = 0x080;
+    constexpr size_t nMultiValues  = 0x100;
+    constexpr size_t nMultiCount   = 0x180;
 }
 
 namespace engine
@@ -787,6 +795,58 @@ static void RunDoubleClick(void* pItem)
     }
 }
 
+static uintptr_t FocusedOption(void* pMenu)
+{
+    if (!pMenu)
+        return 0;
+
+    const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
+    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
+    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
+
+    for (int32_t i = 0; i < nCount; i++)
+    {
+        const auto nItem = reinterpret_cast<uintptr_t>(ppItems[i]);
+        if (!nItem || !(*reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags) & ui::nFlagFocus))
+            continue;
+
+        const auto nType = *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType);
+        return nType == ui::nTypeYesNo || nType == ui::nTypeMulti ? nItem : 0;
+    }
+
+    return 0;
+}
+
+// The stock handlers only step forward, on Enter or a click with the cursor over the row. The row is
+// stretched under the cursor for one Enter, and a list is reversed for that press to step back.
+static void CycleOption(void* pMenu, uintptr_t nItem, bool bBack)
+{
+    const auto pRect = reinterpret_cast<float*>(nItem);
+    float aRect[4];
+    std::memcpy(aRect, pRect, sizeof(aRect));
+    pRect[0] = pRect[1] = -1e6f;
+    pRect[2] = pRect[3] = 2e6f;
+
+    const auto nMulti = *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType) == ui::nTypeMulti ? *reinterpret_cast<uintptr_t*>(nItem + ui::g.nItemTypeData) : 0;
+    const auto nCount = nMulti ? *reinterpret_cast<int32_t*>(nMulti + ui::nMultiCount) : 0;
+    const auto Flip = [&]()
+    {
+        std::reverse(reinterpret_cast<const char**>(nMulti + ui::nMultiStrings), reinterpret_cast<const char**>(nMulti + ui::nMultiStrings) + nCount);
+        std::reverse(reinterpret_cast<const char**>(nMulti + ui::nMultiLabels), reinterpret_cast<const char**>(nMulti + ui::nMultiLabels) + nCount);
+        std::reverse(reinterpret_cast<float*>(nMulti + ui::nMultiValues), reinterpret_cast<float*>(nMulti + ui::nMultiValues) + nCount);
+    };
+
+    if (bBack && nCount > 0)
+        Flip();
+
+    pMenuKeyHook->ccall<void>(pMenu, engine::nKeyEnter, 1);
+
+    if (bBack && nCount > 0)
+        Flip();
+
+    std::memcpy(pRect, aRect, sizeof(aRect));
+}
+
 static void __cdecl MenuHandleKey_Hook(void* pMenu, int32_t nKey, int32_t nDown)
 {
     if (pMenu && nKey >= engine::nKeyPadUp && nKey <= engine::nKeyPadAccept)
@@ -816,6 +876,17 @@ static void __cdecl MenuHandleKey_Hook(void* pMenu, int32_t nKey, int32_t nDown)
         case engine::nKeyPadLeft:   nKey = engine::nKeyLeftArrow; break;
         case engine::nKeyPadRight:  nKey = engine::nKeyRightArrow; break;
         default:                    nKey = engine::nKeyEnter; break;
+        }
+    }
+
+    // Left and right otherwise move between rows like up and down.
+    if (nKey == engine::nKeyLeftArrow || nKey == engine::nKeyRightArrow)
+    {
+        if (const auto nItem = FocusedOption(pMenu))
+        {
+            if (nDown)
+                CycleOption(pMenu, nItem, nKey == engine::nKeyLeftArrow);
+            return;
         }
     }
 

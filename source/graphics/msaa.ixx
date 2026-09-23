@@ -9,6 +9,7 @@ export module msaa;
 
 import common;
 import settings;
+import logging;
 
 static constexpr int32_t nDrawToWindow  = 0x2001;
 static constexpr int32_t nSupportOpenGL = 0x2010;
@@ -117,6 +118,7 @@ static int32_t Substitute(HDC hDC, int32_t nFormat, const PIXELFORMATDESCRIPTOR*
     const auto nNew = PickFormat(hDC, pfd);
     bBusy = false;
 
+    LogInfo("MSAA: {}x wanted, arb {}, format {} to {}", nMSAA, ChooseARB() != nullptr, nFormat, nNew);
     return nNew ? nNew : nFormat;
 }
 

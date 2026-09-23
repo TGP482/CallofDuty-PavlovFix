@@ -81,6 +81,7 @@ static std::vector<Page> aPages =
             { { "Off", 0 }, { "2x", 2 }, { "4x", 4 }, { "8x", 8 }, { "16x", 16 } }, true },
         { "Xbox 360 Gamma:", "Graphics", "Xbox360Gamma", PREF_XBOX360GAMMA, Kind::YesNo },
         { "Ambient Occlusion:", "Graphics", "SSAO", PREF_SSAO, Kind::YesNo },
+        { "Volumetric Fog:", "Graphics", "VolumetricFog", PREF_VOLUMETRICFOG, Kind::YesNo },
     } },
     { "pavlovfix_fov", "Field of View", {
         { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(60, 120, 5) },
@@ -465,7 +466,10 @@ static void Save()
     // Ahead of the file watcher, so an Apply's vid_restart already sees the new values.
     PavlovFixSettings.ReadIniSettings();
     PavlovFix::onIniFileChange().executeAll();
-    LogInfo("SettingsMenu: saved {} setting(s)", changes.size());
+    std::string szSaved;
+    for (const auto& [szKey, szValue] : changes)
+        szSaved += std::format(" {}={}", szKey, szValue);
+    LogInfo("SettingsMenu: saved{}", szSaved);
 }
 
 static SafetyHookInline CbufExecuteTextHook{};
