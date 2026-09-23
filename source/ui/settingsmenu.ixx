@@ -82,6 +82,7 @@ static std::vector<Page> aPages =
         { "Xbox 360 Gamma:", "Graphics", "Xbox360Gamma", PREF_XBOX360GAMMA, Kind::YesNo },
         { "Ambient Occlusion:", "Graphics", "SSAO", PREF_SSAO, Kind::YesNo },
         { "Volumetric Fog:", "Graphics", "VolumetricFog", PREF_VOLUMETRICFOG, Kind::YesNo },
+        { "Draw Distance:", "Graphics", "DrawDistance", PREF_DRAWDISTANCE, Kind::List, { { "Default", 1 }, { "2x", 2 }, { "4x", 4 }, { "6x", 6 }, { "8x", 8 } } },
     } },
     { "pavlovfix_fov", "Field of View", {
         { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(60, 120, 5) },
