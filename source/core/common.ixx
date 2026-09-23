@@ -224,6 +224,16 @@ export inline const wchar_t* UiDll() { return IsUnitedOffensive() ? L"uo_uix86.d
 export template<class T>
 const T& ForGame(const T& base, const T& uo) { return IsUnitedOffensive() ? uo : base; }
 
+// The exe arrives packed, so engine code only shows up once its own stub has run.
+export template<size_t N>
+bool WaitForCode(uintptr_t nAddress, const uint8_t (&bCode)[N])
+{
+    for (int32_t i = 0; i < 3000; ++i, Sleep(5))
+        if (memcmp(reinterpret_cast<void*>(nAddress), bCode, N) == 0)
+            return true;
+    return false;
+}
+
 export inline bool IsModuleUAL(HMODULE mod)
 {
     return GetProcAddress(mod, "IsUltimateASILoader") != NULL;

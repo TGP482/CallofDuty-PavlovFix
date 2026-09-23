@@ -33,6 +33,31 @@ static void SetDPIAware()
     LogWarn("DPIScaling: no awareness entry point in user32");
 }
 
+// The engine's first window predates the asi, so it stays unaware until vid_restart rebuilds it,
+// which MSAA's pixel format needs too. Queued at the end of Com_Init ahead of the intro video,
+// which a later restart would cut off.
+struct GameAddresses
+{
+    uintptr_t nComInitEnd;
+    uint8_t bCheck[5];
+    uintptr_t nCbufExecuteText;
+};
+
+static constexpr GameAddresses kBase{ 0x00430379, { 0x68, 0x90, 0xB1, 0x55, 0x00 }, 0x00420AC0 };
+static constexpr GameAddresses kUO{ 0x004321FE, { 0x6A, 0x01, 0x68, 0xA0, 0x1B }, 0x00421FB0 };
+
+static const auto& g = ForGame(kBase, kUO);
+
+static constexpr int32_t nExecInsert = 1;
+
+static SafetyHookMid ComInitEndHook{};
+
+static void HookComInit()
+{
+    if (WaitForCode(g.nComInitEnd, g.bCheck))
+        ComInitEndHook = safetyhook::create_mid(g.nComInitEnd, [](SafetyHookContext&) { reinterpret_cast<void(__cdecl*)(int32_t, const char*)>(g.nCbufExecuteText)(nExecInsert, "vid_restart"); });
+}
+
 class DPIScaling
 {
 public:
@@ -40,5 +65,6 @@ public:
     {
         // Priority 0: awareness is a one shot, and only counts before anything creates a window.
         PavlovFix::onInitEvent().add(SetDPIAware, 0);
+        PavlovFix::onInitEvent() += []() { std::thread(HookComInit).detach(); };
     }
 } DPIScaling;

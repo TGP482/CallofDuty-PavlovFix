@@ -90,6 +90,7 @@ public:
 public:
     int32_t GetInt(Pref name) { return std::get<int32_t>(mPrefs[name]); }
     float GetFloat(Pref name) { return std::get<float>(mPrefs[name]); }
+    float GetNumber(Pref name) { return std::holds_alternative<float>(mPrefs[name]) ? GetFloat(name) : static_cast<float>(GetInt(name)); }
     std::string GetString(Pref name) { return std::get<std::string>(mPrefs[name]); }
     void SetInt(Pref name, int32_t value) { mPrefs[name] = value; }
     void SetFloat(Pref name, float value) { mPrefs[name] = value; }
