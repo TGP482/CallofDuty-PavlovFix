@@ -16,6 +16,7 @@ export enum Pref
     PREF_XBOX360GAMMA,
     PREF_SSAO,
     PREF_VOLUMETRICFOG,
+    PREF_SHADOWS,
     PREF_DRAWDISTANCE,
     PREF_MAXFRAMERATE,
     PREF_INTERNALRESOLUTIONX,
@@ -54,6 +55,7 @@ public:
         mPrefs[PREF_XBOX360GAMMA] = std::clamp(iniReader.ReadInteger("Graphics", "Xbox360Gamma", 0), 0, 1);
         mPrefs[PREF_SSAO] = std::clamp(iniReader.ReadInteger("Graphics", "SSAO", 0), 0, 1);
         mPrefs[PREF_VOLUMETRICFOG] = std::clamp(iniReader.ReadInteger("Graphics", "VolumetricFog", 0), 0, 1);
+        mPrefs[PREF_SHADOWS] = std::clamp(iniReader.ReadInteger("Graphics", "Shadows", 0), 0, 1);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(iniReader.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(iniReader.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_INTERNALRESOLUTIONX] = std::clamp(iniReader.ReadInteger("Display", "InternalResolutionX", 0), 0, 8192);

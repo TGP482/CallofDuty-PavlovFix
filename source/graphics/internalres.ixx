@@ -113,6 +113,12 @@ static int32_t nSamples = 0;
 static bool bActive = false;
 static bool bBound = false;
 
+// The framebuffer the scene is being drawn into, for passes that run in the middle of it.
+export GLuint SceneFramebuffer()
+{
+    return bBound ? nFrame : 0;
+}
+
 template<class T>
 static T Get(const char* szName, const char* szAlt)
 {

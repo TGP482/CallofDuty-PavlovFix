@@ -2,6 +2,8 @@ module;
 
 #include <common.hxx>
 #include <gl/GL.h>
+#include <vector>
+#include <tuple>
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -9,8 +11,10 @@ export module postprocess;
 
 import common;
 import settings;
+import shadows;
+import internalres;
 
-// Ambient occlusion and volumetric fog. Both run inside RB_RenderDrawSurfList once the last depth writing
+// Ambient occlusion, volumetric fog and sun shadows. All run inside RB_RenderDrawSurfList once the last depth writing
 // sort (banner) is drawn, so smoke, glass and water land on top. The view weapon sits in a depth range
 // below 0.5 and is left alone.
 namespace engine
@@ -31,12 +35,15 @@ namespace engine
         uintptr_t nFog;
         uintptr_t nSunColor;
         uintptr_t nSunDir;
+        // glState.currenttmu and currenttextures, the engine's own record of what is bound (GL_SelectTexture 0x4F3810).
+        uintptr_t nActiveTmu;
+        uintptr_t nTextures;
     };
 
     constexpr Addresses kBase{ 0x004CC779, 0x004CCB3B, { 0xA1, 0x48, 0x95, 0x54, 0x01 }, 0x01549828, 0x01549950, 0x01549970, 0x015496EC,
-        0x01535920, 0x015364A4, 0x015364B0 };
+        0x01535920, 0x015364A4, 0x015364B0, 0x015345A0, 0x015345A8 };
     constexpr Addresses kUO{ 0x004D78C9, 0x004D7C96, { 0xA1, 0xAC, 0xCB, 0x7B, 0x04 }, 0x047A7568, 0x047A7690, 0x047A76B0, 0x047A742C,
-        0x047A8F80, 0x047A9B04, 0x047A9B10 };
+        0x047A8F80, 0x047A9B04, 0x047A9B10, 0x047BDEE0, 0x047BDEE8 };
 
     struct Fog
     {
@@ -63,13 +70,10 @@ static constexpr GLenum nVertexShader     = 0x8B31;
 static constexpr GLenum nLinkStatus       = 0x8B82;
 static constexpr GLenum nCurrentProgram   = 0x8B8D;
 static constexpr GLenum nTexture0         = 0x84C0;
-static constexpr GLenum nActiveTexture    = 0x84E0;
 static constexpr GLenum nClampToEdge      = 0x812F;
 static constexpr GLenum nFramebuffer      = 0x8D40;
 static constexpr GLenum nReadFramebuffer  = 0x8CA8;
 static constexpr GLenum nDrawFramebuffer  = 0x8CA9;
-static constexpr GLenum nDrawBinding      = 0x8CA6;
-static constexpr GLenum nReadBinding      = 0x8CAA;
 static constexpr GLenum nColorAttachment0 = 0x8CE0;
 static constexpr GLenum nDepthStencilAtt  = 0x821A;
 static constexpr GLenum nComplete         = 0x8CD5;
@@ -241,6 +245,9 @@ static fnAttachTex glFramebufferTexture2D{};
 static fnCheck glCheckFramebufferStatus{};
 static fnBlit glBlitFramebuffer{};
 
+// Looked up once per program; asking the driver every frame stalls its worker thread.
+static std::vector<std::tuple<GLuint, const char*, GLint>> aUniforms;
+
 static SafetyHookMid CutHook{};
 static SafetyHookMid EndHook{};
 
@@ -336,6 +343,7 @@ static bool Build()
         glUniform1i(glGetUniformLocation(nProgram, "d"), 1);
     }
     glUseProgram(nPrevious);
+    aUniforms.clear();
 
     glGenTextures(1, &nCopyDepth);
     glGenTextures(1, &nBlitDepth);
@@ -393,37 +401,42 @@ static void Quad()
 
 static float Dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
+static GLint Uniform(GLuint nProgram, const char* szName)
+{
+    for (const auto& [nId, szKey, nLocation] : aUniforms)
+        if (nId == nProgram && szKey == szName)
+            return nLocation;
+    const auto nLocation = glGetUniformLocation(nProgram, szName);
+    aUniforms.emplace_back(nProgram, szName, nLocation);
+    return nLocation;
+}
+
 static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, float fPxX, float fPxY, float fAx, float fAy, float fBx, float fBy)
 {
-    GLint nFogMode = 0;
-    GLfloat fFogStart = 0.0f, fFogEnd = 1.0f, fFogDensity = 0.0f;
-    const auto bGlFog = glIsEnabled(GL_FOG);
-    glGetIntegerv(GL_FOG_MODE, &nFogMode);
-    glGetFloatv(GL_FOG_START, &fFogStart);
-    glGetFloatv(GL_FOG_END, &fFogEnd);
-    glGetFloatv(GL_FOG_DENSITY, &fFogDensity);
-    const auto fMode = !bGlFog ? 0.0f : nFogMode == GL_LINEAR ? 1.0f : nFogMode == GL_EXP ? 2.0f : 3.0f;
+    const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
+    const auto fMode = !fog.nEnabled ? 0.0f : fog.nMode == GL_LINEAR ? 1.0f : fog.nMode == GL_EXP ? 2.0f : 3.0f;
 
     glBindFramebuffer(nFramebuffer, aFrame[0]);
     glUseProgram(nAO);
-    glUniform4f(glGetUniformLocation(nAO, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
-    glUniform4f(glGetUniformLocation(nAO, "s"), fPxX, fPxY, fNear, 32.0f);
+    glUniform4f(Uniform(nAO, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
+    glUniform4f(Uniform(nAO, "s"), fPxX, fPxY, fNear, 32.0f);
     Quad();
 
     glUseProgram(nBlur);
-    const auto nStep = glGetUniformLocation(nBlur, "s");
-    glUniform2f(glGetUniformLocation(nBlur, "px"), fPxX, fPxY);
+    const auto nStep = Uniform(nBlur, "s");
+    const auto nFog = Uniform(nBlur, "f");
+    glUniform2f(Uniform(nBlur, "px"), fPxX, fPxY);
 
     glBindFramebuffer(nFramebuffer, aFrame[1]);
     glBindTexture(GL_TEXTURE_2D, aTex[0]);
     glUniform4f(nStep, fPxX, 0.0f, fNear, 0.0f);
-    glUniform4f(glGetUniformLocation(nBlur, "f"), 0.0f, 0.0f, 1.0f, 0.0f);
+    glUniform4f(nFog, 0.0f, 0.0f, 1.0f, 0.0f);
     Quad();
 
     glBindFramebuffer(nFramebuffer, nDraw);
     glBindTexture(GL_TEXTURE_2D, aTex[1]);
     glUniform4f(nStep, 0.0f, fPxY, fNear, 0.0f);
-    glUniform4f(glGetUniformLocation(nBlur, "f"), fMode, fFogStart, fFogEnd, fFogDensity);
+    glUniform4f(nFog, fMode, fog.fStart, fog.fEnd, fog.fDensity);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_SRC_COLOR);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -465,7 +478,7 @@ static void FogPass(GLint nDraw, const float* pProj, int32_t nX, int32_t nY, int
             glViewport(nX / 2, nY / 2, (nW + 1) / 2, (nH + 1) / 2);
             glBindFramebuffer(nFramebuffer, aFrame[0]);
             glUseProgram(nShafts);
-            glUniform4f(glGetUniformLocation(nShafts, "s"), fPxX, fPxY, (fNdcX - fBx) / fAx, (fNdcY - fBy) / fAy);
+            glUniform4f(Uniform(nShafts, "s"), fPxX, fPxY, (fNdcX - fBx) / fAx, (fNdcY - fBy) / fAy);
             Quad();
             glViewport(nX, nY, nW, nH);
         }
@@ -474,16 +487,16 @@ static void FogPass(GLint nDraw, const float* pProj, int32_t nX, int32_t nY, int
     glBindFramebuffer(nFramebuffer, nDraw);
     glBindTexture(GL_TEXTURE_2D, aTex[0]);
     glUseProgram(nFogPass);
-    glUniform2f(glGetUniformLocation(nFogPass, "px"), fPxX, fPxY);
-    glUniform4f(glGetUniformLocation(nFogPass, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
-    glUniform4f(glGetUniformLocation(nFogPass, "z"), pProj[10], pProj[14], fFar, 1.0f / 256.0f);
-    glUniform3f(glGetUniformLocation(nFogPass, "f"), pForward[0], pForward[1], pForward[2]);
-    glUniform3f(glGetUniformLocation(nFogPass, "l"), pLeft[0], pLeft[1], pLeft[2]);
-    glUniform3f(glGetUniformLocation(nFogPass, "h"), pUp[0], pUp[1], pUp[2]);
-    glUniform4f(glGetUniformLocation(nFogPass, "c"), fog.aColor[0], fog.aColor[1], fog.aColor[2], fSigma);
-    glUniform4f(glGetUniformLocation(nFogPass, "sc"), pSunColor[0] / fBright, pSunColor[1] / fBright, pSunColor[2] / fBright,
+    glUniform2f(Uniform(nFogPass, "px"), fPxX, fPxY);
+    glUniform4f(Uniform(nFogPass, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
+    glUniform4f(Uniform(nFogPass, "z"), pProj[10], pProj[14], fFar, 1.0f / 256.0f);
+    glUniform3f(Uniform(nFogPass, "f"), pForward[0], pForward[1], pForward[2]);
+    glUniform3f(Uniform(nFogPass, "l"), pLeft[0], pLeft[1], pLeft[2]);
+    glUniform3f(Uniform(nFogPass, "h"), pUp[0], pUp[1], pUp[2]);
+    glUniform4f(Uniform(nFogPass, "c"), fog.aColor[0], fog.aColor[1], fog.aColor[2], fSigma);
+    glUniform4f(Uniform(nFogPass, "sc"), pSunColor[0] / fBright, pSunColor[1] / fBright, pSunColor[2] / fBright,
         (std::max)(fSigma * 0.5f, 1.0f / 12000.0f));
-    glUniform4f(glGetUniformLocation(nFogPass, "sd"), pSun[0], pSun[1], pSun[2], fShafts);
+    glUniform4f(Uniform(nFogPass, "sd"), pSun[0], pSun[1], pSun[2], fShafts);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -492,7 +505,7 @@ static void FogPass(GLint nDraw, const float* pProj, int32_t nX, int32_t nY, int
 
 static void Apply()
 {
-    if ((!bAO && !bFog) || (*reinterpret_cast<int32_t*>(g.nRdFlags) & engine::nNoWorldModel))
+    if ((!bAO && !bFog && !ShadowsPending()) || (*reinterpret_cast<int32_t*>(g.nRdFlags) & engine::nNoWorldModel))
         return;
 
     if (hContext != wglGetCurrentContext())
@@ -507,19 +520,15 @@ static void Apply()
     const auto fNear = -0.5f * pProj[14];
     const auto bDoAO = bAO && nAO;
     const auto bDoFog = bFog && nShafts;
-    if (!bUsable || (!bDoAO && !bDoFog) || nW < 1 || nH < 1 || fNear <= 0.0f)
+    const auto bDoShadows = ShadowsPending();
+    if (!bUsable || (!bDoAO && !bDoFog && !bDoShadows) || nW < 1 || nH < 1 || fNear <= 0.0f)
         return;
 
-    GLint nDraw = 0, nRead = 0, nProgram = 0, nActive = 0, aBound[2]{};
-    glGetIntegerv(nDrawBinding, &nDraw);
-    glGetIntegerv(nReadBinding, &nRead);
-    glGetIntegerv(nCurrentProgram, &nProgram);
-    glGetIntegerv(nActiveTexture, &nActive);
-    for (int32_t i = 0; i < 2; ++i)
-    {
-        glActiveTexture(nTexture0 + i);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &aBound[i]);
-    }
+    // Taken from the engine's and internalres' own records; asking the driver waits for its worker thread every frame.
+    // The engine draws with no program bound.
+    const auto nDraw = static_cast<GLint>(SceneFramebuffer());
+    const auto nActive = *reinterpret_cast<const int32_t*>(g.nActiveTmu);
+    const auto* pBound = reinterpret_cast<const GLuint*>(g.nTextures);
 
     glPushAttrib(GL_ALL_ATTRIB_BITS);
 
@@ -566,23 +575,27 @@ static void Apply()
 
         glViewport(nX, nY, nW, nH);
 
+        if (bDoShadows)
+        {
+            DrawShadows(nDraw, pProj, nX, nY, nW, nH, fPxX, fPxY, fAx, fAy, fBx, fBy);
+            glViewport(nX, nY, nW, nH);
+        }
         if (bDoAO)
             AmbientOcclusionPass(nDraw, fNear, pProj, fPxX, fPxY, fAx, fAy, fBx, fBy);
         if (bDoFog)
             FogPass(nDraw, pProj, nX, nY, nW, nH, fPxX, fPxY, fAx, fAy, fBx, fBy);
     }
 
-    glUseProgram(nProgram);
-    glBindFramebuffer(nDrawFramebuffer, nDraw);
-    glBindFramebuffer(nReadFramebuffer, nRead);
+    glUseProgram(0);
+    glBindFramebuffer(nFramebuffer, nDraw);
     glPopAttrib();
 
     for (int32_t i = 0; i < 2; ++i)
     {
         glActiveTexture(nTexture0 + i);
-        glBindTexture(GL_TEXTURE_2D, aBound[i]);
+        glBindTexture(GL_TEXTURE_2D, pBound[i]);
     }
-    glActiveTexture(nActive);
+    glActiveTexture(nTexture0 + nActive);
 }
 
 static float Sort(uintptr_t nShader)
@@ -606,6 +619,7 @@ static void End_Hook(SafetyHookContext& ctx)
     if (!bDone && nLast && Sort(nLast) <= engine::fLastOpaqueSort)
         Apply();
     bDone = false;
+    EndShadowFrame();
 }
 
 // The exe arrives packed, so the engine's code only shows up once its own stub has run.
