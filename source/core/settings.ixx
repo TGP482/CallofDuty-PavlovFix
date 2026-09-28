@@ -18,6 +18,7 @@ export enum Pref
     PREF_VOLUMETRICFOG,
     PREF_SHADOWS,
     PREF_DRAWDISTANCE,
+    PREF_PICKUPGLOW,
     PREF_MAXFRAMERATE,
     PREF_INTERNALRESOLUTIONX,
     PREF_INTERNALRESOLUTIONY,
@@ -57,6 +58,7 @@ public:
         mPrefs[PREF_VOLUMETRICFOG] = std::clamp(iniReader.ReadInteger("Graphics", "VolumetricFog", 0), 0, 1);
         mPrefs[PREF_SHADOWS] = std::clamp(iniReader.ReadInteger("Graphics", "Shadows", 0), 0, 1);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(iniReader.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
+        mPrefs[PREF_PICKUPGLOW] = std::clamp(iniReader.ReadInteger("Graphics", "PickupGlow", 1), 0, 1);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(iniReader.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_INTERNALRESOLUTIONX] = std::clamp(iniReader.ReadInteger("Display", "InternalResolutionX", 0), 0, 8192);
         mPrefs[PREF_INTERNALRESOLUTIONY] = std::clamp(iniReader.ReadInteger("Display", "InternalResolutionY", 0), 0, 8192);
