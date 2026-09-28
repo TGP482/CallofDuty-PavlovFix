@@ -1,7 +1,6 @@
 module;
 
 #include <common.hxx>
-#include <cstring>
 
 export module altf4;
 
@@ -11,17 +10,27 @@ import controller;
 // The engine takes WM_SYSKEYDOWN for its own input and never lets DefWindowProc turn Alt+F4 into a
 // close, so the key is dead. A low level keyboard hook sees it whatever the engine does with the
 // message queue, and the quit runs through the console command the game uses itself.
-namespace engine
+// WM_CLOSE, which Steam sends, only queues "quit" and lets DefWindowProc destroy the window, which
+// leaves the process running with no window, so it quits right there instead.
+struct GameAddresses
 {
-    constexpr uintptr_t nCbufExecuteText = 0x00420AC0;
-    constexpr uintptr_t nCbufExecuteTextUO = 0x00421FB0;
-    // The menu's Quit button runs it immediately, which is the path that exits cleanly in both games.
-    constexpr int32_t nExecNow = 0;
-}
+    uintptr_t nCbufExecuteText;
+    uintptr_t nWmClose;
+    uint8_t bWmClose[5];
+};
+
+static constexpr GameAddresses kBase{ 0x00420AC0, 0x00454301, { 0xB8, 0x34, 0xA1, 0x55, 0x00 } };
+static constexpr GameAddresses kUO{ 0x00421FB0, 0x00456F21, { 0xB8, 0x28, 0x50, 0x54, 0x00 } };
+
+static const auto& g = ForGame(kBase, kUO);
+
+// The menu's Quit button runs it immediately, which is the path that exits cleanly in both games.
+static constexpr int32_t nExecNow = 0;
 
 using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static HHOOK hKeyHook{};
+static SafetyHookMid WmCloseHook{};
 
 static bool IsForeground()
 {
@@ -32,13 +41,10 @@ static bool IsForeground()
 
 static void Quit()
 {
-    // Not the ui dll's wrapper for this. It only forwards here, it goes with the dll on a vid_restart,
-    // and the video menu hooks that wrapper, which leaves a jump where the fingerprint used to be.
-    const auto nExecuteText = ForGame(engine::nCbufExecuteText, engine::nCbufExecuteTextUO);
-
-    // The exe arrives packed, so the engine's code only shows up once its own stub has run.
-    if (memcmp(reinterpret_cast<void*>(nExecuteText), "\x8B\x44\x24\x04\x83\xE8\x00\x74\x2D", 9) == 0)
-        return reinterpret_cast<fnCbufExecuteText>(nExecuteText)(engine::nExecNow, "quit");
+    // Unpacked shows the original prologue, or the settings menu's jump once it has hooked it.
+    const auto nFirst = *reinterpret_cast<const uint8_t*>(g.nCbufExecuteText);
+    if (nFirst == 0x8B || nFirst == 0xE9)
+        return reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecNow, "quit");
 
     PostMessageW(GetForegroundWindow(), WM_CLOSE, 0, 0);
 }
@@ -62,6 +68,12 @@ static LRESULT CALLBACK KeyProc(int nCode, WPARAM wParam, LPARAM lParam)
     return CallNextHookEx(hKeyHook, nCode, wParam, lParam);
 }
 
+static void HookWmClose()
+{
+    if (WaitForCode(g.nWmClose, g.bWmClose))
+        WmCloseHook = safetyhook::create_mid(g.nWmClose, [](SafetyHookContext&) { Quit(); });
+}
+
 class AltF4
 {
 public:
@@ -71,6 +83,7 @@ public:
         {
             // Callback runs on this thread, which is the one that pumps the window's messages.
             hKeyHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, GetModuleHandleW(nullptr), 0);
+            std::thread(HookWmClose).detach();
         };
 
         PavlovFix::onShutdownEvent() += []()
