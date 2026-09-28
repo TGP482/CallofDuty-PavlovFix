@@ -4,7 +4,7 @@ newoption {
     description = "Current version",
 }
 
-workspace "PavlovFix"
+workspace "CODPavlovFix"
    configurations { "Release", "Debug" }
    architecture "x86"
    location "build"

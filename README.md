@@ -106,6 +106,8 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 - Fixed an issue where the game rendered at half brightness.
 - Fixed an issue where HDR was disabled when launching the game.
+- Fixed an issue where Alt+Tab didn't work in fullscreen.
+- Fixed an issue where closing the game through Steam left it running in the background.
 - Fixed an issue where taking a screenshot at high resolutions failed with a Hunk_AllocateTempMemory error.
 
 ### Credits
