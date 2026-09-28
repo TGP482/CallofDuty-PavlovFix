@@ -335,14 +335,13 @@ static float SpreadScale(bool bVertical)
     return bVertical ? (fScreenWidth * fFov) / (fScreenHeight * fStockFov) : fFov / fStockFov;
 }
 
-// Which side of the centre a tick sits on, and so which way its own size pushes it. The engine's
-// extra unit of 640x480 pixel alignment rides into the gap, a third of a pixel at 4K.
+// Which way a tick's size pushes it. Up and left carry one extra 640x480 unit matching the texture's off centre line.
 static float TickTerm(float fOffset, float fTick)
 {
     if (std::fabs(fOffset) < 0.5f)
         return 0.0f;
 
-    return (fOffset > 0.0f) ? fTick : -fTick;
+    return (fOffset > 0.0f) ? fTick : -(fTick + 1.0f);
 }
 
 // The gap arrives in real pixels, already right at any resolution: the spread is an angle turned

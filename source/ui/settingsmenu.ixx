@@ -236,12 +236,12 @@ static std::string BuildMenu()
 }
 
 // The section and its links, styled like the stock System block above them.
-static std::string SectionItems()
+static std::string SectionItems(int32_t nShift)
 {
-    std::string s = "itemDef { name pf_section text \"Pavlov Fix Settings\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 "
-        "rect 385 325 130 13 textalign 0 textscale .35 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL decoration }\n";
+    std::string s = std::format("itemDef {{ name pf_section text \"Pavlov Fix Settings\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 "
+        "rect 385 {} 130 13 textalign 0 textscale .35 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL decoration }}\n", 325 + nShift);
 
-    int32_t nY = 340;
+    int32_t nY = 340 + nShift;
     for (const auto& p : aPages)
     {
         s += std::format("itemDef {{ name resume text \"{}\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 rect 400 {} 130 13 "
@@ -274,10 +274,13 @@ static void PatchOptions(std::string& s)
     if (nItem == std::string::npos)
         return LogWarn("SettingsMenu: options.menu has no Back button, section left out");
 
+    // United Fronts adds its own block above Controls, pushing System down two rows.
+    const int32_t nShift = s.find("@UF_MENU_UNITED_FRONTS") != std::string::npos ? 30 : 0;
+
     // Back and the developer only driver info make room for the section.
-    ReplaceFirst(s, "rect 385 380", "rect 385 425", nItem);
-    ReplaceFirst(s, "rect 400 320", "rect 400 440");
-    s.insert(nItem, SectionItems());
+    ReplaceFirst(s, "rect 385 380", std::format("rect 385 {}", 425 + nShift), nItem);
+    ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nShift));
+    s.insert(nItem, SectionItems(nShift));
 }
 
 static bool PatchStock(const char* szName, std::string& s)
