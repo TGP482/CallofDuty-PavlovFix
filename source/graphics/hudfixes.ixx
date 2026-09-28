@@ -529,13 +529,42 @@ static void PlaceItems(uintptr_t nMenu, float fScale)
         fMax[nSide] = (std::max)(fMax[nSide], pItem[0] + pItem[2]);
     }
 
+    // A centred item overlapping an edge group, like the weapon name beside the ammo box, rides with it.
+    const auto ItemSide = [&](const float* pItem)
+    {
+        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]);
+        if (nSide)
+            return nSide;
+        if (fMax[2] > 0.0f && pItem[0] + pItem[2] > fMin[2])
+            return 1;
+        if (fMin[0] < fVirtualWidth && pItem[0] < fMax[0])
+            return -1;
+        return 0;
+    };
+
+    fMin[1] = fVirtualWidth;
+    fMax[1] = 0.0f;
+
+    for (int32_t j = 0; j < nItems; ++j)
+    {
+        if (!pItems[j])
+            continue;
+
+        const auto* pItem = reinterpret_cast<float*>(pItems[j]);
+        if (ItemSide(pItem))
+            continue;
+
+        fMin[1] = (std::min)(fMin[1], pItem[0]);
+        fMax[1] = (std::max)(fMax[1], pItem[0] + pItem[2]);
+    }
+
     for (int32_t j = 0; j < nItems; ++j)
     {
         if (!pItems[j])
             continue;
 
         auto* pItem = reinterpret_cast<float*>(pItems[j]);
-        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]);
+        const auto nSide = ItemSide(pItem);
 
         float fAnchor = (fMin[nSide + 1] + fMax[nSide + 1]) * 0.5f;
         if (nSide < 0)
