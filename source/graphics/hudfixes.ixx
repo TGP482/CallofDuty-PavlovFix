@@ -77,6 +77,10 @@ namespace engine
         uintptr_t nMenuItemCount;
         uintptr_t nMenuItems;
         uintptr_t nItemTextScale;
+
+        // First overlay draw in CG_DrawAdsOverlay, shader in the ninth argument.
+        uintptr_t nScopeOverlay;
+        uint8_t bScopeOverlay[5];
     };
 
     constexpr Addresses kBase
@@ -91,6 +95,7 @@ namespace engine
         0x100BE, 0x1064C,
         0x34670, { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A, 0x8B, 0x06, 0x8B, 0x4E, 0x04 }, false,
         0x246380, 0xCEB20, 0x910, 0xC0, 0x510, 0xE0,
+        0xF8A4, { 0xE8, 0x27, 0x35, 0x01, 0x00 },
     };
 
     constexpr Addresses kUO
@@ -105,6 +110,7 @@ namespace engine
         0x119E6, 0x11F7C,
         0x3D110, { 0x51, 0x57, 0x33, 0xFF, 0x3B, 0xCF, 0x0F, 0x84, 0x8A, 0x00, 0x00, 0x00 }, true,
         0x13F0E0, 0x13D4F8, 0x920, 0xC4, 0x520, 0xE4,
+        0x111EE, { 0xE8, 0x7D, 0x95, 0x01, 0x00 },
     };
 
     // The same in both builds.
@@ -201,6 +207,7 @@ static SafetyHookInline* pHudElementsHook = nullptr;
 // the freed range. These are abandoned instead of destroyed, a few bytes per resolution change.
 static SafetyHookMid* pObjectivesBeginHook = nullptr;
 static SafetyHookMid* pObjectivesEndHook = nullptr;
+static SafetyHookMid* pScopeOverlayHook = nullptr;
 
 static bool IsWide()
 {
@@ -761,6 +768,24 @@ static void BlurDraw_Hook(SafetyHookContext& ctx)
     pArgs[2] = fSpanWidth;
 }
 
+// The scope only fills the 4:3 box, so the strips past it get the same edge texel the game fills with.
+static void ScopeOverlay_Hook(SafetyHookContext& ctx)
+{
+    if (!IsWide())
+        return;
+
+    const auto nShader = reinterpret_cast<intptr_t*>(ctx.esp)[8];
+
+    for (const float fX : { -fEdge, fScreenWidth })
+    {
+        const float aRect[] = { fX, 0.0f, fEdge, fScreenHeight, 0.0f, 0.0f, 0.0f, 1.0f };
+        intptr_t aArgs[10] = { engine::nStretchPic };
+        std::memcpy(&aArgs[1], aRect, sizeof(aRect));
+        aArgs[9] = nShader;
+        CgameSyscallHook.ccall<intptr_t>(aArgs);
+    }
+}
+
 static bool Matches(uintptr_t nAddress, const uint8_t* pBytes, size_t nLength)
 {
     return std::memcmp(reinterpret_cast<const void*>(nAddress), pBytes, nLength) == 0;
@@ -833,6 +858,11 @@ public:
                     return LogWarn("Hud: cgame signatures not found");
 
                 nCgameBase = nBase;
+
+                if (Matches(nBase + g.nScopeOverlay, g.bScopeOverlay, sizeof(g.bScopeOverlay)))
+                    pScopeOverlayHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBase + g.nScopeOverlay), ScopeOverlay_Hook));
+                else
+                    LogWarn("Hud: scope overlay not found");
                 nHudDepth = 0;
                 nCrosshairDepth = 0;
 
