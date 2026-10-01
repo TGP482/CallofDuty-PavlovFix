@@ -8,68 +8,30 @@ export module common;
 export class PavlovFix
 {
 public:
-    template<typename... Args>
-    class Event : public std::function<void(Args...)>
+    class Event
     {
-    public:
-        using std::function<void(Args...)>::function;
-
-    private:
-        std::vector<std::pair<int, std::function<void(Args...)>>> handlers;
+        std::vector<std::pair<int, std::function<void()>>> handlers;
 
     public:
-        // Default leaves registration order, i.e. static init order across modules, so do not rely on it.
-        static constexpr auto nDefaultPriority = 100;
+        // Default priority keeps static init order across modules, so do not rely on it.
+        void operator+=(std::function<void()>&& handler) { add(std::move(handler), 100); }
 
-        void operator+=(std::function<void(Args...)>&& handler)
-        {
-            add(std::move(handler), nDefaultPriority);
-        }
+        // Lower runs first, ties keep registration order.
+        void add(std::function<void()>&& handler, int priority) { handlers.emplace_back(priority, std::move(handler)); }
 
-        // Lower runs first. Equal priorities keep the order they were registered in.
-        void add(std::function<void(Args...)>&& handler, int priority)
-        {
-            handlers.emplace_back(priority, std::move(handler));
-        }
-
-        void executeAll(Args... args) const
+        void executeAll() const
         {
             auto ordered = handlers;
-            std::stable_sort(ordered.begin(), ordered.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
-
+            std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             for (auto& handler : ordered)
-                handler.second(args...);
+                handler.second();
         }
     };
 
-public:
-    static Event<>& onInitEvent()
-    {
-        static Event<> InitEvent;
-        return InitEvent;
-    }
-    // Modal prompts answered before loading continues; main thread, ahead of onInitEvent.
-    static Event<>& onStartupPromptEvent()
-    {
-        static Event<> StartupPromptEvent;
-        return StartupPromptEvent;
-    }
-    // Fires once the engine is unpacked and running, where patterns can resolve.
-    static Event<>& onGameInitEvent()
-    {
-        static Event<> GameInitEvent;
-        return GameInitEvent;
-    }
-    static Event<>& onIniFileChange()
-    {
-        static Event<> IniFileChange;
-        return IniFileChange;
-    }
-    static Event<>& onShutdownEvent()
-    {
-        static Event<> ShutdownEvent;
-        return ShutdownEvent;
-    }
+    static Event& onStartupPromptEvent() { static Event e; return e; }
+    static Event& onInitEvent() { static Event e; return e; }
+    static Event& onIniFileChange() { static Event e; return e; }
+    static Event& onShutdownEvent() { static Event e; return e; }
 };
 
 // Applies a setting now and again on every ini re-read.
@@ -79,9 +41,7 @@ export inline void ApplyAndWatch(std::function<void()> fn)
     PavlovFix::onIniFileChange() += std::function<void()>(std::move(fn));
 }
 
-// Extra switches handed to the engine through GetCommandLineA. The engine applies +set lines after
-// config.cfg, so a switch added here beats whatever the config holds. Append during init only: the
-// line is frozen the first time the engine asks for it.
+// Engine applies +set after config.cfg. Append during init only, the line freezes on first read.
 static inline SafetyHookInline GetCommandLineAHook{};
 
 static inline std::string& CommandLineText()
@@ -92,17 +52,8 @@ static inline std::string& CommandLineText()
 
 static LPSTR WINAPI GetCommandLineA_Hook()
 {
-    // The engine keeps the pointer it was handed, so the buffer has to stop moving here.
     static std::string frozen = CommandLineText();
     return frozen.data();
-}
-
-export bool CommandLineHas(std::string_view name)
-{
-    const std::string_view line = CommandLineText().empty() ? GetCommandLineA() : CommandLineText();
-
-    return std::search(line.begin(), line.end(), name.begin(), name.end(),
-        [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }) != line.end();
 }
 
 export void AppendCommandLineSwitch(std::string_view switches)
@@ -114,7 +65,6 @@ export void AppendCommandLineSwitch(std::string_view switches)
     text += ' ';
     text += switches;
 
-    // Before the CRT startup of a Steam wrapped exe parses it, and before WinMain.
     static std::once_flag flag;
     std::call_once(flag, []() { GetCommandLineAHook = safetyhook::create_inline(&GetCommandLineA, GetCommandLineA_Hook); });
 }
@@ -220,23 +170,35 @@ export inline const wchar_t* GameDll() { return IsUnitedOffensive() ? L"uo_gamex
 export inline const wchar_t* CgameDll() { return IsUnitedOffensive() ? L"uo_cgamex86.dll" : L"cgamex86.dll"; }
 export inline const wchar_t* UiDll() { return IsUnitedOffensive() ? L"uo_uix86.dll" : L"uix86.dll"; }
 
-// Picks between a base game value and its United Offensive counterpart.
 export template<class T>
 const T& ForGame(const T& base, const T& uo) { return IsUnitedOffensive() ? uo : base; }
 
+export inline bool Matches(uintptr_t nAddress, const void* pBytes, size_t nLength)
+{
+    return memcmp(reinterpret_cast<const void*>(nAddress), pBytes, nLength) == 0;
+}
+
 // The exe arrives packed, so engine code only shows up once its own stub has run.
-export template<size_t N>
-bool WaitForCode(uintptr_t nAddress, const uint8_t (&bCode)[N])
+export template<class F>
+bool WaitUntil(F ready)
 {
     for (int32_t i = 0; i < 3000; ++i, Sleep(5))
-        if (memcmp(reinterpret_cast<void*>(nAddress), bCode, N) == 0)
+        if (ready())
             return true;
     return false;
 }
 
-export inline bool IsModuleUAL(HMODULE mod)
+export template<size_t N>
+bool WaitForCode(uintptr_t nAddress, const uint8_t (&bCode)[N])
 {
-    return GetProcAddress(mod, "IsUltimateASILoader") != NULL;
+    return WaitUntil([&]() { return Matches(nAddress, bCode, N); });
+}
+
+export inline bool IsForeground()
+{
+    DWORD nProcess = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &nProcess);
+    return nProcess == GetCurrentProcessId();
 }
 
 // Walks the call stack for Ultimate ASI Loader, so one binary works as a UAL plugin or on its own.
@@ -245,11 +207,9 @@ export bool IsUALPresent()
     for (const auto& entry : std::stacktrace::current())
     {
         HMODULE hModule = NULL;
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)entry.native_handle(), &hModule))
-        {
-            if (IsModuleUAL(hModule))
-                return true;
-        }
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)entry.native_handle(), &hModule) &&
+            GetProcAddress(hModule, "IsUltimateASILoader"))
+            return true;
     }
     return false;
 }
@@ -257,11 +217,6 @@ export bool IsUALPresent()
 export class CallbackHandler
 {
 public:
-    static inline void RegisterCallback(std::function<void()>&& fn)
-    {
-        fn();
-    }
-
     static inline void RegisterCallback(std::wstring_view module_name, std::function<void()>&& fn)
     {
         if (module_name.empty() || GetModuleHandleW(module_name.data()) != NULL)
@@ -278,18 +233,10 @@ public:
 private:
     struct Comparator
     {
-        bool operator()(const std::wstring& s1, const std::wstring& s2) const
-        {
-            std::wstring str1(s1.length(), ' ');
-            std::wstring str2(s2.length(), ' ');
-            std::transform(s1.begin(), s1.end(), str1.begin(), tolower);
-            std::transform(s2.begin(), s2.end(), str2.begin(), tolower);
-            return str1 < str2;
-        }
+        bool operator()(const std::wstring& s1, const std::wstring& s2) const { return _wcsicmp(s1.c_str(), s2.c_str()) < 0; }
     };
 
-    // A multimap because more than one module waits on the same dll, and map::emplace keeps the
-    // first entry for a key and silently drops the rest.
+    // Several modules wait on the same dll.
     static inline std::multimap<std::wstring, std::function<void()>, Comparator>& GetOnModuleLoadCallbackList()
     {
         static std::multimap<std::wstring, std::function<void()>, Comparator> onModuleLoad;
@@ -298,99 +245,34 @@ private:
 
     static inline void invokeOnModuleLoad(std::wstring_view module_name)
     {
-        auto& list = GetOnModuleLoadCallbackList();
-        const auto range = list.equal_range(module_name.data());
-
+        const auto range = GetOnModuleLoadCallbackList().equal_range(module_name.data());
         for (auto it = range.first; it != range.second; ++it)
             it->second();
     }
 
     typedef NTSTATUS(NTAPI* _LdrRegisterDllNotification)(ULONG, PVOID, PVOID, PVOID);
 
-    typedef struct _LDR_DLL_LOADED_NOTIFICATION_DATA
+    struct LDR_DLL_LOADED_NOTIFICATION_DATA
     {
         ULONG Flags;
         PUNICODE_STRING FullDllName;
         PUNICODE_STRING BaseDllName;
         PVOID DllBase;
         ULONG SizeOfImage;
-    } LDR_DLL_LOADED_NOTIFICATION_DATA, LDR_DLL_UNLOADED_NOTIFICATION_DATA, * PLDR_DLL_LOADED_NOTIFICATION_DATA;
+    };
 
-    typedef union _LDR_DLL_NOTIFICATION_DATA
-    {
-        LDR_DLL_LOADED_NOTIFICATION_DATA Loaded;
-        LDR_DLL_UNLOADED_NOTIFICATION_DATA Unloaded;
-    } LDR_DLL_NOTIFICATION_DATA, * PLDR_DLL_NOTIFICATION_DATA;
-
-    static inline void CALLBACK LdrDllNotification(ULONG NotificationReason, PLDR_DLL_NOTIFICATION_DATA NotificationData, PVOID Context)
+    static inline void CALLBACK LdrDllNotification(ULONG NotificationReason, LDR_DLL_LOADED_NOTIFICATION_DATA* NotificationData, PVOID)
     {
         static constexpr auto LDR_DLL_NOTIFICATION_REASON_LOADED = 1;
         if (NotificationReason == LDR_DLL_NOTIFICATION_REASON_LOADED)
-            invokeOnModuleLoad(NotificationData->Loaded.BaseDllName->Buffer);
+            invokeOnModuleLoad(NotificationData->BaseDllName->Buffer);
     }
 
     static inline void RegisterDllNotification()
     {
-        LdrRegisterDllNotification = (_LdrRegisterDllNotification)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+        static void* cookie = nullptr;
+        const auto LdrRegisterDllNotification = (_LdrRegisterDllNotification)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
         if (LdrRegisterDllNotification && !cookie)
             LdrRegisterDllNotification(0, LdrDllNotification, 0, &cookie);
     }
-
-private:
-    static inline _LdrRegisterDllNotification LdrRegisterDllNotification;
-    static inline void* cookie;
-public:
-    static inline std::once_flag flag;
-};
-
-// Returns the first pattern that resolves, so one patch body covers several game versions.
-export template <size_t count = 1, typename... Args>
-hook::pattern find_pattern(Args... args)
-{
-    hook::pattern pattern;
-    ((pattern = hook::pattern(args), !pattern.count_hint(count).empty()) || ...);
-    return pattern;
-}
-
-export class raw_mem
-{
-public:
-    raw_mem(injector::memory_pointer_tr addr, std::initializer_list<uint8_t> bytes, bool offset_back = false)
-    {
-        ptr = addr.as_int() - (offset_back ? bytes.size() : 0);
-        new_code.assign(std::move(bytes));
-        old_code.resize(new_code.size());
-        ReadMemoryRaw(ptr, old_code.data(), old_code.size(), true);
-    }
-
-    void Write()
-    {
-        std::lock_guard g(mtx);
-        WriteMemoryRaw(ptr, new_code.data(), new_code.size(), true);
-    }
-
-    void Restore()
-    {
-        std::lock_guard g(mtx);
-        WriteMemoryRaw(ptr, old_code.data(), old_code.size(), true);
-    }
-
-    void Set(bool bOn)
-    {
-        bOn ? Write() : Restore();
-    }
-
-    size_t Size() const
-    {
-        return old_code.size();
-    }
-
-private:
-    // injector's scoped_unprotect has no synchronisation: two threads unprotecting the same page race,
-    // and either can reprotect under the other's memcpy. One lock covers every patch.
-    static inline std::mutex mtx;
-
-    injector::memory_pointer ptr;
-    std::vector<uint8_t> old_code;
-    std::vector<uint8_t> new_code;
 };

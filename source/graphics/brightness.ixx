@@ -23,15 +23,10 @@ static constexpr GameAddresses kUO{ 0x004D60B4, { 0x8B, 0x48, 0x20 }, { 0x33, 0x
 
 static const auto& g = ForGame(kBase, kUO);
 
-// The exe arrives packed, so the engine's code only shows up once its own stub has run.
 static void PinOverbright()
 {
-    const auto p = reinterpret_cast<uint8_t*>(g.nOverbrightRead);
-    for (int32_t i = 0; i < 3000 && p[0] != 0x8B; ++i)
-        Sleep(5);
-
-    if (memcmp(p, g.bRead, sizeof(g.bRead)) == 0)
-        injector::WriteMemoryRaw(p, (void*)g.bPatch, sizeof(g.bPatch), true);
+    if (WaitForCode(g.nOverbrightRead, g.bRead))
+        injector::WriteMemoryRaw(g.nOverbrightRead, (void*)g.bPatch, sizeof(g.bPatch), true);
 }
 
 class Brightness

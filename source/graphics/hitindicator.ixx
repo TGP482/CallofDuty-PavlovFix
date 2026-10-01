@@ -44,7 +44,7 @@ public:
                     return;
 
                 const auto nDraw = nCgame + ForGame(cgame::nDrawDamageDirection, cgame::nDrawDamageDirectionUO);
-                if (std::memcmp(reinterpret_cast<void*>(nDraw), cgame::bDrawDamageDirection, sizeof(cgame::bDrawDamageDirection)) != 0)
+                if (!Matches(nDraw, cgame::bDrawDamageDirection, sizeof(cgame::bDrawDamageDirection)))
                     return LogWarn("HitIndicator: CG_DrawDamageDirection not found");
 
                 pDrawHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nDraw), DrawDamageDirection_Hook));

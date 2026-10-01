@@ -190,7 +190,7 @@ static int32_t nTrackedEntity = -1;
 static Vec3 vTrackedPrevious{};
 static Vec3 vTrackedVelocity{};
 
-export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed)
+static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
 {
     Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
 
@@ -392,8 +392,9 @@ export void AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed
     nSnapTarget = -1;
 }
 
-export const AimAssist& AimAssistResult()
+export const AimAssist& AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed)
 {
+    Update(fDelta, fYawDeflection, bSnapPressed);
     return Result;
 }
 

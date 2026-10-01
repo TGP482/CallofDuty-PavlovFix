@@ -53,7 +53,7 @@ static void __cdecl FrameFree(void* pBlock)
 static bool AllMatch(const uintptr_t* pCalls, size_t nCount, const uint8_t* pBytes)
 {
     for (size_t i = 0; i < nCount; ++i)
-        if (std::memcmp(reinterpret_cast<void*>(pCalls[i]), pBytes, 6) != 0)
+        if (!Matches(pCalls[i], pBytes, 6))
             return false;
     return true;
 }
@@ -69,12 +69,7 @@ static void Redirect(uintptr_t nCall, void* pTarget)
 static void Install()
 {
     // Allocs and frees move together or not at all, a heap block handed to the hunk free is fatal.
-    const auto Found = []() { return AllMatch(g.aAllocCalls, std::size(g.aAllocCalls), g.bAllocCall) && AllMatch(g.aFreeCalls, std::size(g.aFreeCalls), g.bFreeCall); };
-
-    for (int32_t i = 0; i < 3000 && !Found(); ++i)
-        Sleep(5);
-
-    if (!Found())
+    if (!WaitUntil([]() { return AllMatch(g.aAllocCalls, std::size(g.aAllocCalls), g.bAllocCall) && AllMatch(g.aFreeCalls, std::size(g.aFreeCalls), g.bFreeCall); }))
         return LogWarn("Screenshot: temp hunk call sites not found, left as is");
 
     for (const auto nCall : g.aAllocCalls)

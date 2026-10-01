@@ -786,39 +786,26 @@ static void ScopeOverlay_Hook(SafetyHookContext& ctx)
     }
 }
 
-static bool Matches(uintptr_t nAddress, const uint8_t* pBytes, size_t nLength)
-{
-    return std::memcmp(reinterpret_cast<const void*>(nAddress), pBytes, nLength) == 0;
-}
-
-// The exe arrives packed, so the engine's code only shows up once its own stub has run.
 static void InstallHooks()
 {
-    for (int32_t i = 0; i < 3000; ++i)
-    {
-        if (Matches(g.nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)) &&
-            Matches(g.nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall)))
-        {
-            SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSetGL2DOrtho), SetGL2D_Hook);
-            CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCgameSyscall), CgameSyscall_Hook);
+    if (!WaitUntil([]() { return Matches(g.nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)) &&
+        Matches(g.nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall)); }))
+        return LogWarn("Hud: RB_SetGL2D or CL_CgameSystemCalls never appeared");
 
-            if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
-                pBlurDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nBlurDraw), BlurDraw_Hook));
-            else
-                LogWarn("Hud: shellshock blur draw not found");
+    SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSetGL2DOrtho), SetGL2D_Hook);
+    CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCgameSyscall), CgameSyscall_Hook);
 
-            if (Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
-                pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nRestoreLine), RestoreLine_Hook));
-            else
-                LogWarn("Hud: message restore not found");
+    if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
+        pBlurDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nBlurDraw), BlurDraw_Hook));
+    else
+        LogWarn("Hud: shellshock blur draw not found");
 
-            return LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
-        }
+    if (Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
+        pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nRestoreLine), RestoreLine_Hook));
+    else
+        LogWarn("Hud: message restore not found");
 
-        Sleep(5);
-    }
-
-    LogWarn("Hud: RB_SetGL2D or CL_CgameSystemCalls never appeared");
+    LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
 }
 
 class HudFixes

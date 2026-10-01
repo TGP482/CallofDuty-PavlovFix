@@ -188,8 +188,8 @@ static void HookUI()
         return;
 
     // Fingerprints, so a ui dll that is not the one these offsets came from is left alone.
-    if (memcmp(reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList), "\x81\xEC\x14\x04\x00\x00", 6) != 0 ||
-        memcmp(reinterpret_cast<void*>(nBase + g.nCmdExecuteText), "\x8B\x44\x24\x08\x8B\x4C\x24\x04\x50\x51\x6A\x10", 12) != 0)
+    if (!Matches(nBase + g.nItemParseCvarFloatList, "\x81\xEC\x14\x04\x00\x00", 6) ||
+        !Matches(nBase + g.nCmdExecuteText, "\x8B\x44\x24\x08\x8B\x4C\x24\x04\x50\x51\x6A\x10", 12))
         return LogWarn("Resolutions: the ui dll is not the expected build, video menu left alone");
 
     Cvar_Set = reinterpret_cast<fnCvarSet>(nBase + g.nCvarSet);

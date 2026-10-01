@@ -493,7 +493,7 @@ static void __cdecl CbufExecuteText_Hook(int32_t nWhen, const char* szText)
 static void HookEngine()
 {
     if (!WaitForCode(g.nLoadScriptFile, bLoadScriptFile) ||
-        memcmp(reinterpret_cast<void*>(g.nCbufExecuteText), bCbufExecuteText, sizeof(bCbufExecuteText)) != 0)
+        !Matches(g.nCbufExecuteText, bCbufExecuteText, sizeof(bCbufExecuteText)))
         return LogWarn("SettingsMenu: engine menu loader not found, menus left stock");
 
     LoadScriptFileHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nLoadScriptFile), LoadScriptFile_Hook);

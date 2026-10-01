@@ -5,7 +5,7 @@ module;
 export module fov;
 
 import common;
-import settings;
+import settings;
 import logging;
 
 // cg_fov exists as an archived cvar the game never exposes, so it is written straight into the cvar

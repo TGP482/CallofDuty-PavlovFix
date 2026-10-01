@@ -218,11 +218,6 @@ namespace engine
     constexpr int32_t nKeyPadAccept = 211;
 }
 
-static bool Matches(uintptr_t nAddress, const uint8_t* pBytes, size_t nLength)
-{
-    return std::memcmp(reinterpret_cast<const void*>(nAddress), pBytes, nLength) == 0;
-}
-
 using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 using fnXInputGetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 using fnXInputSetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
@@ -434,7 +429,7 @@ static void Exec(const char* szCommand)
 
 // Sys_QueEvent takes its timestamp in EAX and the rest on the stack. Zero makes it stamp the event
 // itself, which is what the engine's own callers do for input.
-static void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
+export void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
 {
     const uintptr_t pFunction = engine::g.nSysQueEvent;
 
@@ -451,9 +446,10 @@ static void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
     }
 }
 
-static void SendKey(int32_t nKey, bool bDown)
+static void Tap(int32_t nKey)
 {
-    QueueEvent(engine::nEventKey, nKey, bDown ? 1 : 0);
+    QueueEvent(engine::nEventKey, nKey, 1);
+    QueueEvent(engine::nEventKey, nKey, 0);
 }
 
 struct Action
@@ -569,8 +565,7 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
 
     if (nPressed & (1 << BTN_START))
     {
-        SendKey(engine::nKeyEscape, true);
-        SendKey(engine::nKeyEscape, false);
+        Tap(engine::nKeyEscape);
     }
 
     const auto bSouthpaw = nStickLayout == 1;
@@ -605,8 +600,7 @@ static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
     {
         if ((nButtons & ~nHeldButtons) & ((1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START)))
         {
-            SendKey(engine::nKeyMouse1, true);
-            SendKey(engine::nKeyMouse1, false);
+            Tap(engine::nKeyMouse1);
         }
 
         nHeldButtons = nButtons;
@@ -635,8 +629,7 @@ static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
         else
             aMenuRepeatAt[nButton] = nNow + nRepeatRateMilliseconds;
 
-        SendKey(nKey, true);
-        SendKey(nKey, false);
+        Tap(nKey);
     };
 
     Nav(BTN_UP, engine::nKeyPadUp);
@@ -648,14 +641,12 @@ static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
 
     if (nPressed & (1 << BTN_A))
     {
-        SendKey(engine::nKeyPadAccept, true);
-        SendKey(engine::nKeyPadAccept, false);
+        Tap(engine::nKeyPadAccept);
     }
 
     if (nPressed & ((1 << BTN_B) | (1 << BTN_START)))
     {
-        SendKey(engine::nKeyEscape, true);
-        SendKey(engine::nKeyEscape, false);
+        Tap(engine::nKeyEscape);
     }
 
     // Sliders and lists are hit tested against the cursor, so the look stick drives it.
@@ -926,8 +917,7 @@ static void __cdecl InFrame_Hook()
     {
         if ((nButtons & ~nHeldButtons) & ((1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START)))
         {
-            SendKey(engine::nKeyMouse1, true);
-            SendKey(engine::nKeyMouse1, false);
+            Tap(engine::nKeyMouse1);
         }
 
         if (nHeldGameButtons)
@@ -960,8 +950,7 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     const auto fDelta = *reinterpret_cast<int32_t*>(engine::g.nFrameTime) * 0.001f;
 
     // Zero delta gives a neutral result, so the mouse gets no assist.
-    AimAssistFrame(bPadActive ? fDelta : 0.0f, fLookX, bAdsHeld);
-    const auto& assist = AimAssistResult();
+    const auto& assist = AimAssistFrame(bPadActive ? fDelta : 0.0f, fLookX, bAdsHeld);
 
     pAngles[1] += assist.fYawAdjust * fDelta + assist.fYawSnap;
     pAngles[0] += assist.fPitchSnap;
@@ -1009,26 +998,18 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     pAngles[0] -= fPitchRate * fDelta * fPitch * assist.fPitchScale;
 }
 
-// The exe arrives packed, so the engine's code only shows up once its own stub has run.
 static void InstallHooks()
 {
-    for (int32_t i = 0; i < 3000; ++i)
-    {
-        if (Matches(engine::g.nInFrame, engine::g.bInFrame, sizeof(engine::g.bInFrame)) &&
-            Matches(engine::g.nJoystickMove, engine::g.bJoystickMove, sizeof(engine::g.bJoystickMove)) &&
-            Matches(engine::g.nCbufExecuteText, engine::g.bCbufExecute, sizeof(engine::g.bCbufExecute)) &&
-            Matches(engine::g.nSysQueEvent, engine::g.bSysQueEvent, sizeof(engine::g.bSysQueEvent)))
-        {
-            StartPadThread();
+    if (!WaitUntil([]() { return Matches(engine::g.nInFrame, engine::g.bInFrame, sizeof(engine::g.bInFrame)) &&
+        Matches(engine::g.nJoystickMove, engine::g.bJoystickMove, sizeof(engine::g.bJoystickMove)) &&
+        Matches(engine::g.nCbufExecuteText, engine::g.bCbufExecute, sizeof(engine::g.bCbufExecute)) &&
+        Matches(engine::g.nSysQueEvent, engine::g.bSysQueEvent, sizeof(engine::g.bSysQueEvent)); }))
+        return;
 
-            InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nInFrame), InFrame_Hook);
-            JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nJoystickMove), JoystickMove_Hook);
+    StartPadThread();
 
-            return;
-        }
-
-        Sleep(5);
-    }
+    InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nInFrame), InFrame_Hook);
+    JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nJoystickMove), JoystickMove_Hook);
 }
 
 class Controller

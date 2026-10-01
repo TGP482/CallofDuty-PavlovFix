@@ -24,7 +24,6 @@ export enum Pref
     PREF_SCALINGFILTER,
     PREF_CONSOLEHUD,
     PREF_HITINDICATOR,
-    PREF_SPRINT,
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
     PREF_STICKLAYOUT,
@@ -41,7 +40,7 @@ export enum Pref
 export class CSettings
 {
 private:
-    using PrefValue = std::variant<int32_t, float, std::string>;
+    using PrefValue = std::variant<int32_t, float>;
 
     static inline std::array<PrefValue, static_cast<size_t>(Pref::COUNT)> mPrefs;
 
@@ -63,7 +62,6 @@ public:
         mPrefs[PREF_SCALINGFILTER] = std::clamp(iniReader.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
         mPrefs[PREF_CONSOLEHUD] = std::clamp(iniReader.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_HITINDICATOR] = std::clamp(iniReader.ReadInteger("Display", "HitIndicator", 1), 0, 1);
-        mPrefs[PREF_SPRINT] = std::clamp(iniReader.ReadInteger("Gameplay", "Sprint", 1), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] = std::clamp(iniReader.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(iniReader.ReadInteger("Controller", "StickLayout", 0), 0, 1);
@@ -95,10 +93,6 @@ public:
     int32_t GetInt(Pref name) { return std::get<int32_t>(mPrefs[name]); }
     float GetFloat(Pref name) { return std::get<float>(mPrefs[name]); }
     float GetNumber(Pref name) { return std::holds_alternative<float>(mPrefs[name]) ? GetFloat(name) : static_cast<float>(GetInt(name)); }
-    std::string GetString(Pref name) { return std::get<std::string>(mPrefs[name]); }
-    void SetInt(Pref name, int32_t value) { mPrefs[name] = value; }
-    void SetFloat(Pref name, float value) { mPrefs[name] = value; }
-    void SetString(Pref name, std::string value) { mPrefs[name] = value; }
 } PavlovFixSettings;
 
 // Reads a setting into a variable now and on every ini re-read; T covers atomics too.
@@ -118,10 +112,4 @@ export template<class T>
 void BindFloat(T& target, Pref pref)
 {
     ApplyAndWatch([&target, pref]() { target = PavlovFixSettings.GetFloat(pref); });
-}
-
-// Byte patch written while the setting is on, restored while it is off.
-export void BindPatch(raw_mem& patch, Pref pref)
-{
-    ApplyAndWatch([&patch, pref]() { patch.Set(PavlovFixSettings.GetInt(pref) != 0); });
 }

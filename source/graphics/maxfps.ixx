@@ -7,8 +7,9 @@ module;
 export module maxfps;
 
 import common;
-import logging;
+
 import settings;
+import logging;
 
 // com_maxfps cvar, +20h integer. Com_Frame waits whole milliseconds (144 gives 166), so it is zeroed and QPC limits instead.
 // WinMain's call into Com_Frame is the hook site.
@@ -108,15 +109,11 @@ static void __cdecl ComFrame_Hook()
 
 static void HookComFrame()
 {
-    const auto p = reinterpret_cast<uint8_t*>(g.nComFrameCall);
-    for (int32_t i = 0; i < 3000 && memcmp(p, g.bComFrameCall, sizeof(g.bComFrameCall)) != 0; ++i)
-        Sleep(5);
-
-    if (memcmp(p, g.bComFrameCall, sizeof(g.bComFrameCall)) != 0)
+    if (!WaitForCode(g.nComFrameCall, g.bComFrameCall))
         return LogWarn("MaxFrameRate: Com_Frame call not found, limiter off");
 
-    ComFrame = reinterpret_cast<fnComFrame>(injector::GetBranchDestination(p).as_int());
-    injector::MakeCALL(p, ComFrame_Hook, true);
+    ComFrame = reinterpret_cast<fnComFrame>(injector::GetBranchDestination(g.nComFrameCall).as_int());
+    injector::MakeCALL(g.nComFrameCall, ComFrame_Hook, true);
 }
 
 class MaxFrameRate

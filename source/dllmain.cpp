@@ -1,43 +1,31 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <mutex>
-#include <functional>
-#include <string_view>
 
 import common;
 import settings;
-import logging;
-import skipintro;
-import updatecheck;
 
-void Init()
+static void Init()
 {
     PavlovFixSettings.ReadIniSettings();
     PavlovFix::onStartupPromptEvent().executeAll();
     PavlovFix::onInitEvent().executeAll();
 }
 
-extern "C"
+extern "C" void __declspec(dllexport) InitializeASI()
 {
-    void __declspec(dllexport) InitializeASI()
-    {
-        std::call_once(CallbackHandler::flag, []()
-        {
-            CallbackHandler::RegisterCallback(Init);
-        });
-    }
+    static std::once_flag flag;
+    std::call_once(flag, Init);
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved)
+BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
 {
-    if (reason == DLL_PROCESS_ATTACH)
-    {
-        // UAL calls InitializeASI itself; other loaders do not.
-        if (!IsUALPresent()) { InitializeASI(); }
-    }
+    // UAL calls InitializeASI itself, other loaders do not.
+    if (reason == DLL_PROCESS_ATTACH && !IsUALPresent())
+        InitializeASI();
+
     if (reason == DLL_PROCESS_DETACH)
-    {
         PavlovFix::onShutdownEvent().executeAll();
-    }
+
     return TRUE;
 }

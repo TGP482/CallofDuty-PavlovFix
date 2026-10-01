@@ -144,7 +144,6 @@ public:
                 nMSAA = bInternal ? 0 : PavlovFixSettings.GetInt(PREF_MSAA);
             });
 
-            // Loaded here rather than through a module callback: that list holds one callback per module and aniso owns opengl32.
             const auto hOpenGL = LoadLibraryW(L"opengl32.dll");
 
             if (const auto p = hOpenGL ? GetProcAddress(hOpenGL, "wglSetPixelFormat") : nullptr)

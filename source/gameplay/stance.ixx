@@ -22,16 +22,9 @@ static constexpr GameAddresses kUO{ 0x0040AF90, 0x0040AEC0, 0x0040AF60, 0x0040AF
 
 static const auto& g = ForGame(kBase, kUO);
 
-// The exe arrives packed, so the engine's code only shows up once its own stub has run.
 static void RedirectStanceCommands()
 {
-    const auto crouch = reinterpret_cast<uint8_t*>(g.nGoCrouch);
-    const auto prone = reinterpret_cast<uint8_t*>(g.nGoProne);
-
-    for (int32_t i = 0; i < 3000 && (memcmp(crouch, g.bSig, sizeof(g.bSig)) || memcmp(prone, g.bSig, sizeof(g.bSig))); ++i)
-        Sleep(5);
-
-    if (memcmp(crouch, g.bSig, sizeof(g.bSig)) || memcmp(prone, g.bSig, sizeof(g.bSig)))
+    if (!WaitUntil([]() { return Matches(g.nGoCrouch, g.bSig, sizeof(g.bSig)) && Matches(g.nGoProne, g.bSig, sizeof(g.bSig)); }))
         return;
 
     injector::MakeJMP(g.nGoCrouch, g.nToggleCrouch, true);

@@ -87,7 +87,7 @@ jobs:
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         allowUpdates: false
-        name: PavlovFix V${{ steps.release.outputs.number }}
+        name: CODPavlovFix V${{ steps.release.outputs.number }}
         bodyFile: "release.md"
         tag: V${{ steps.release.outputs.number }}
         artifacts: CODPavlovFix.zip

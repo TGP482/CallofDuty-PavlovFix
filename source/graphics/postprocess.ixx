@@ -269,8 +269,6 @@ static bool Build()
     glGetIntegerv(nCurrentProgram, &nPrevious);
     for (const auto nProgram : { nAO, nBlur })
     {
-        if (!nProgram)
-            continue;
         glUseProgram(nProgram);
         glUniform1i(glGetUniformLocation(nProgram, "a"), 0);
         glUniform1i(glGetUniformLocation(nProgram, "d"), 1);
@@ -492,21 +490,13 @@ static void End_Hook(SafetyHookContext& ctx)
     EndShadowFrame();
 }
 
-// The exe arrives packed, so the engine's code only shows up once its own stub has run.
 static void InstallHooks()
 {
-    for (int32_t i = 0; i < 3000; ++i)
-    {
-        if (memcmp(reinterpret_cast<void*>(g.nCut), engine::bCut, sizeof(engine::bCut)) == 0 &&
-            memcmp(reinterpret_cast<void*>(g.nEnd), g.bEnd, sizeof(g.bEnd)) == 0)
-        {
-            CutHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCut), Cut_Hook);
-            EndHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nEnd), End_Hook);
-            return;
-        }
+    if (!WaitUntil([]() { return Matches(g.nCut, engine::bCut, sizeof(engine::bCut)) && Matches(g.nEnd, g.bEnd, sizeof(g.bEnd)); }))
+        return;
 
-        Sleep(5);
-    }
+    CutHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCut), Cut_Hook);
+    EndHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nEnd), End_Hook);
 }
 
 class PostProcess

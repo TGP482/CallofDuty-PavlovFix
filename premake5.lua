@@ -15,19 +15,18 @@ workspace "CODPavlovFix"
    targetextension ".asi"
    buildoptions { "/dxifcInlineFunctions-" }
 
-   -- rc.exe loses every /D from the first value that holds a space onwards, so the resource takes
-   -- these from a generated header. C++ keeps getting them as defines.
+   -- rc.exe drops /D values with spaces, so the resource reads a generated header.
    local rscStrings = {
-      { "CompanyName",      "PavlovFix" },
+      { "CompanyName",      "CODPavlovFix" },
       { "LegalCopyright",   "MIT license" },
-      { "InternalName",     "PavlovFix" },
-      { "ProductName",      "PavlovFix" },
-      { "OriginalFilename", "PavlovFix.asi" },
+      { "InternalName",     "CODPavlovFix" },
+      { "ProductName",      "CODPavlovFix" },
+      { "OriginalFilename", "CODPavlovFix.asi" },
       { "FileDescription",  "Call of Duty Pavlov Fix" },
       { "UpdateUrl",        "https://github.com/TGP482/CallofDuty-PavlovFix" },
    }
 
-   -- tonumber strips the leading zero. RC reads 09 as octal and rejects it.
+   -- tonumber strips the leading zero, RC reads 09 as octal.
    local major = tonumber(os.date("%d"))
    local minor = tonumber(os.date("%m"))
    local build = tonumber(os.date("%Y"))
@@ -45,7 +44,6 @@ workspace "CODPavlovFix"
       revision = math.min(tonumber(t[4]), 65535)
    end
 
-   -- Local builds show DEV, CI releases use the actual version
    local nRelease = 1
    local szVersion = _OPTIONS["with-version"] and ("V" .. major) or ("V" .. nRelease .. " DEV")
 
@@ -96,15 +94,11 @@ workspace "CODPavlovFix"
    files { "source/**.h", "source/**.hpp", "source/**.cpp", "source/**.hxx", "source/**.ixx" }
    files { "source/resources/Versioninfo.rc" }
 
-   includedirs { "external/hooking" }
    includedirs { "external/injector/include" }
    includedirs { "external/injector/safetyhook/include" }
    includedirs { "external/injector/zydis" }
    includedirs { "external/inireader" }
-   files { "external/hooking/Hooking.Patterns.h", "external/hooking/Hooking.Patterns.cpp" }
-   -- Listed one by one rather than globbed. Wildcards over the submodules produced a project with
-   -- no safetyhook or zydis sources in it at all, which compiles fine and only fails at link time
-   -- once something actually calls safetyhook. Explicit paths are the form known to work here.
+   -- Globbing the submodules silently drops safetyhook and zydis, so list them.
    files { "external/injector/safetyhook/include/safetyhook.hpp" }
    files {
       "external/injector/safetyhook/src/allocator.cpp",
@@ -122,15 +116,12 @@ workspace "CODPavlovFix"
 
    pbcommands = {
       "for %%P in (\"!PFDIR!.\") do set \"PFDIR=%%~fP\"",
-      -- Parentheses keep both SET commands inside the FOR loop body.
       "for %%S in (\"$(TargetPath)\") do (set \"PFSRC=%%~fS\" & set \"PFNAME=%%~nxS\")",
       "set \"PFDST=!PFDIR!\\!PFNAME!\"",
-      -- No game install found, skip
       "if not exist \"!PFDIR!\\\" goto :PFDONE",
       "if /I \"!PFSRC!\"==\"!PFDST!\" goto :PFDONE",
-      -- Loud on failure. The game holds the asi open while it runs, so the copy silently does
-      -- nothing and the build still reports success, leaving the previous asi in place.
-      "copy /y \"!PFSRC!\" \"!PFDST!\" >nul || (echo PavlovFix: could not replace \"!PFDST!\", close the game and build again & endlocal & exit /b 1)",
+      -- The running game locks the asi, fail loudly instead of keeping the old one.
+      "copy /y \"!PFSRC!\" \"!PFDST!\" >nul || (echo CODPavlovFix: could not replace \"!PFDST!\", close the game and build again & endlocal & exit /b 1)",
       ":PFDONE",
       "endlocal",
       "exit /b 0" }
@@ -138,7 +129,6 @@ workspace "CODPavlovFix"
    function setpaths (gamepath, exepath, pluginspath)
       pluginspath = pluginspath or "plugins/"
       if (gamepath) then
-         -- Keep deployment variables local to this build step
          local cmdcopy = {
             "setlocal EnableExtensions EnableDelayedExpansion",
             "set \"PFDIR=" .. (gamepath .. pluginspath):gsub("([^/\\])$", "%1/") .. "\"",
@@ -166,5 +156,5 @@ workspace "CODPavlovFix"
       optimize "On"
       staticruntime "On"
 
-project "PavlovFix"
+project "CODPavlovFix"
    setpaths(os.getenv("CODDIR") or "C:/Program Files (x86)/Steam/steamapps/common/Call of Duty/", "CoDSP.exe", "plugins/")

@@ -406,26 +406,13 @@ static void __cdecl EndFrame_Hook()
 
 static void HookEngine()
 {
-    const auto pCreateWindow = reinterpret_cast<uint8_t*>(g.nCreateWindow);
-    const auto pEndFrame = reinterpret_cast<uint8_t*>(g.nEndFrame);
+    if (!WaitUntil([]() { return Matches(g.nCreateWindow, g.bCreateWindow, sizeof(g.bCreateWindow)) && Matches(g.nEndFrame, g.bEndFrame, sizeof(g.bEndFrame)); }))
+        return LogWarn("InternalRes: the engine's window and frame code was not found, internal resolution is off");
+
     const auto pHook = IsUnitedOffensive() ? reinterpret_cast<void*>(&CreateWindowUO_Hook) : reinterpret_cast<void*>(&CreateWindow_Hook);
-
-    // The exe arrives packed, so the engine's code only shows up once its own stub has run.
-    for (int32_t i = 0; i < 3000; ++i)
-    {
-        if (memcmp(pCreateWindow, g.bCreateWindow, sizeof(g.bCreateWindow)) == 0 &&
-            memcmp(pEndFrame, g.bEndFrame, sizeof(g.bEndFrame)) == 0)
-        {
-            CreateWindowHook = safetyhook::create_inline(pCreateWindow, pHook);
-            nCreateWindowTrampoline = reinterpret_cast<uintptr_t>(CreateWindowHook.original<void*>());
-            EndFrameHook = safetyhook::create_inline(pEndFrame, EndFrame_Hook);
-            return;
-        }
-
-        Sleep(5);
-    }
-
-    LogWarn("InternalRes: the engine's window and frame code was not found, internal resolution is off");
+    CreateWindowHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCreateWindow), pHook);
+    nCreateWindowTrampoline = reinterpret_cast<uintptr_t>(CreateWindowHook.original<void*>());
+    EndFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nEndFrame), EndFrame_Hook);
 }
 
 class InternalResolution

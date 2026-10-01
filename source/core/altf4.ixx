@@ -33,13 +33,6 @@ static HHOOK hKeyHook{};
 static bool bQuitPending = false;
 static SafetyHookMid WmCloseHook{};
 
-static bool IsForeground()
-{
-    DWORD nProcess = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &nProcess);
-    return nProcess == GetCurrentProcessId();
-}
-
 static void Quit()
 {
     // Unpacked shows the original prologue, or the settings menu's jump once it has hooked it.

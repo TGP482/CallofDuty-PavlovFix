@@ -1088,18 +1088,10 @@ public:
         {
             BindBool(bShadows, PREF_SHADOWS);
 
-            // The exe arrives packed, so the draw loop only shows up once its own stub has run.
             std::thread([]()
             {
                 static constexpr uint8_t bCall[] = { 0xFF, 0x14, 0x8D };
-                const auto Ready = [&]()
-                {
-                    return !memcmp(reinterpret_cast<void*>(g.aSurfaceCall[0]), bCall, sizeof(bCall)) &&
-                        !memcmp(reinterpret_cast<void*>(g.aSurfaceCall[1]), bCall, sizeof(bCall));
-                };
-                for (int32_t i = 0; i < 3000 && !Ready(); ++i)
-                    Sleep(5);
-                if (!Ready())
+                if (!WaitUntil([]() { return Matches(g.aSurfaceCall[0], bCall, sizeof(bCall)) && Matches(g.aSurfaceCall[1], bCall, sizeof(bCall)); }))
                     return;
                 for (int32_t i = 0; i < 2; ++i)
                 {
