@@ -1,4 +1,6 @@
 # Call of Duty Pavlov Fix
+<img width="2924" height="886" alt="image" src="https://github.com/user-attachments/assets/a253764f-2b2e-4c71-abbd-e17f390842bd" />
+
 ## Installation
 The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/CallofDuty-PavlovFix/releases) can be found in the Releases page.
 
@@ -106,7 +108,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Look Sensitivity** - Pad look speed on a 1 to 10 scale, separate from the mouse sensitivity.
 - **Invert Axis** - Inverts pad look on either axis independently.
 - **Vibration** - Rumble when firing, melee or taking damage.
-- **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights.
+- **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights, similar to Call of Duty 2.
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
