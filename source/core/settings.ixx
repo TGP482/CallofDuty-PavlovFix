@@ -15,7 +15,6 @@ export enum Pref
     PREF_MSAA,
     PREF_XBOX360GAMMA,
     PREF_SSAO,
-    PREF_VOLUMETRICFOG,
     PREF_SHADOWS,
     PREF_DRAWDISTANCE,
     PREF_PICKUPGLOW,
@@ -55,7 +54,6 @@ public:
         mPrefs[PREF_MSAA] = std::clamp(iniReader.ReadInteger("Graphics", "MSAA", 4), 0, 8);
         mPrefs[PREF_XBOX360GAMMA] = std::clamp(iniReader.ReadInteger("Graphics", "Xbox360Gamma", 0), 0, 1);
         mPrefs[PREF_SSAO] = std::clamp(iniReader.ReadInteger("Graphics", "SSAO", 0), 0, 1);
-        mPrefs[PREF_VOLUMETRICFOG] = std::clamp(iniReader.ReadInteger("Graphics", "VolumetricFog", 0), 0, 1);
         mPrefs[PREF_SHADOWS] = std::clamp(iniReader.ReadInteger("Graphics", "Shadows", 0), 0, 1);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(iniReader.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_PICKUPGLOW] = std::clamp(iniReader.ReadInteger("Graphics", "PickupGlow", 1), 0, 1);

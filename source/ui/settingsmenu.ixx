@@ -81,7 +81,6 @@ static std::vector<Page> aPages =
             { { "Off", 0 }, { "2x", 2 }, { "4x", 4 }, { "8x", 8 }, { "16x", 16 } }, true },
         { "Xbox 360 Gamma:", "Graphics", "Xbox360Gamma", PREF_XBOX360GAMMA, Kind::YesNo },
         { "Ambient Occlusion:", "Graphics", "SSAO", PREF_SSAO, Kind::YesNo },
-        { "Volumetric Fog:", "Graphics", "VolumetricFog", PREF_VOLUMETRICFOG, Kind::YesNo },
         { "Shadows:", "Graphics", "Shadows", PREF_SHADOWS, Kind::YesNo },
         { "Draw Distance:", "Graphics", "DrawDistance", PREF_DRAWDISTANCE, Kind::List, { { "Default", 1 }, { "2x", 2 }, { "4x", 4 }, { "6x", 6 }, { "8x", 8 } } },
         { "Pickup Glow:", "Graphics", "PickupGlow", PREF_PICKUPGLOW, Kind::YesNo, {}, true },
