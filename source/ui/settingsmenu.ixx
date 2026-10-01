@@ -68,9 +68,9 @@ static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep)
 static std::vector<Page> aPages =
 {
     { "pavlovfix_display", "Display", {
-        { "Frame Rate Limit:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
-            { { "Unlimited", 0 }, { "Refresh Rate", 1 }, { "30", 30 }, { "60", 60 }, { "75", 75 }, { "120", 120 }, { "144", 144 }, { "165", 165 }, { "240", 240 } } },
-        { "Internal Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
+        { "Max Frame Rate:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
+            { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 } } },
+        { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
         { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
         { "Console HUD:", "Display", "ConsoleHud", PREF_CONSOLEHUD, Kind::YesNo },
         { "Hit Indicator:", "Display", "HitIndicator", PREF_HITINDICATOR, Kind::YesNo },
@@ -78,7 +78,7 @@ static std::vector<Page> aPages =
     { "pavlovfix_graphics", "Graphics", {
         { "Anti Aliasing:", "Graphics", "MSAA", PREF_MSAA, Kind::List, { { "Off", 0 }, { "2x MSAA", 2 }, { "4x MSAA", 4 }, { "8x MSAA", 8 } }, true },
         { "Anisotropic Filtering:", "Graphics", "AnisotropicFiltering", PREF_ANISOTROPICFILTERING, Kind::List,
-            { { "Off", 0 }, { "2x", 2 }, { "4x", 4 }, { "8x", 8 }, { "16x", 16 } }, true },
+            { { "Game default", 0 }, { "2x", 2 }, { "4x", 4 }, { "8x", 8 }, { "16x", 16 } }, true },
         { "Xbox 360 Gamma:", "Graphics", "Xbox360Gamma", PREF_XBOX360GAMMA, Kind::YesNo },
         { "Ambient Occlusion:", "Graphics", "SSAO", PREF_SSAO, Kind::YesNo },
         { "Shadows:", "Graphics", "Shadows", PREF_SHADOWS, Kind::YesNo },
@@ -87,7 +87,7 @@ static std::vector<Page> aPages =
     } },
     { "pavlovfix_fov", "Field of View", {
         { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(60, 120, 5) },
-        { "Viewmodel Field of View:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(50, 120, 5) },
+        { "Viewmodel FOV:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(50, 120, 5) },
     } },
     { "pavlovfix_controller", "Controller", {
         { "Stick Layout:", "Controller", "StickLayout", PREF_STICKLAYOUT, Kind::List, { { "Default", 0 }, { "Southpaw", 1 } } },

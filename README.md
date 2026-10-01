@@ -90,8 +90,8 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Controller Support** - Added full XInput controller support, which the PC release never had.
 - **Stick Layout** - Default or southpaw.
 - **Button Layout** - Default, or the triggers and stick clicks swapped with each other.
-- **Look Sensitivity** - Pad look speed on a 1 to 10 scale, separate from the mouse sensitivity.
-- **Invert Axis** - Inverts pad look on either axis independently.
+- **Look Sensitivity** - Gamepad look speed on a 1 to 10 scale, separate from the mouse sensitivity.
+- **Invert Axis** - Inverts gamepad look on either axis independently.
 - **Vibration** - Rumble when firing, melee or taking damage.
 - **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights.
 

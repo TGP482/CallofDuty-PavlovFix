@@ -144,11 +144,20 @@ static constexpr GLenum nElementBuffer    = 0x8893;
 static constexpr GLenum nMaxTexCoords     = 0x8871;
 static constexpr GLenum nSecondaryArray   = 0x845E;
 static constexpr GLenum nFogCoordArray    = 0x8457;
+static constexpr GLenum nStreamDraw       = 0x88E0;
 
 static const char* szVertex = "void main() { gl_Position = gl_Vertex; }";
 
-// Caster silhouette in clip space, w carries the depth along the sun that receivers compare against.
-static const char* szCasterVertex = "varying float c; void main() { gl_Position = vec4(gl_Vertex.xyz, 1.0); c = gl_Vertex.w; }";
+// World position into the cookie's clip space; the fourth row is the depth along the sun that receivers compare against.
+static const char* szCasterVertex =
+    "uniform vec4 r[4];"
+    "varying float c;"
+    "void main()"
+    "{"
+    "    vec4 p = vec4(gl_Vertex.xyz, 1.0);"
+    "    gl_Position = vec4(dot(r[0], p), dot(r[1], p), dot(r[2], p), 1.0);"
+    "    c = dot(r[3], p);"
+    "}";
 
 static const char* szCaster = "varying float c; void main() { gl_FragColor = vec4(c, c, c, 1.0); }";
 
@@ -179,8 +188,8 @@ static const char* szReceiver =
     "uniform vec3 h;"
     "uniform vec2 ts;"
     "uniform int n;"
-    "uniform vec4 m[576];"
-    "uniform vec4 t[192];"
+    "uniform vec4 m[72];"
+    "uniform vec4 t[24];"
     "uniform sampler2D q;"
     "uniform vec4 fg;"
     "uniform vec3 sl;"
@@ -196,22 +205,24 @@ static const char* szReceiver =
     "    vec3 nr = normalize(cross(dFdx(p.xyz), dFdy(p.xyz)));"
     "    if (dot(nr, o - p.xyz) < 0.0) nr = -nr;"
     "    float dl = sh.x * max(dot(nr, sl), 0.0);"
-    "    float self = floor(texture2D(q, u).r * 255.0 + 0.5);"
-    "    float lit = 1.0;"
-    "    for (int i = 0; i < 192; i++)"
-    "    {"
-    "        if (i >= n) break;"
-    "        if (float(i + 1) == self) continue;"
-    "        vec3 c = vec3(dot(m[3 * i], p), dot(m[3 * i + 1], p), dot(m[3 * i + 2], p));"
-    "        if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) continue;"
-    "        vec4 e = texture2D(a, t[i].xy + c.xy * ts);"
-    "        lit *= 1.0 - e.a * t[i].z * clamp((c.z - e.r) * 64.0 + 0.5, 0.0, 1.0);"
-    "    }"
     "    float fv = 1.0;"
     "    if (fg.x == 1.0) fv = clamp((fg.z - D) / (fg.z - fg.y), 0.0, 1.0);"
     "    else if (fg.x == 2.0) fv = exp(-fg.w * D);"
     "    else if (fg.x == 3.0) fv = exp(-fg.w * fg.w * D * D);"
-    "    gl_FragColor = vec4((1.0 - lit) * fv * dl / (dl + sh.y + 0.0001));"
+    "    float w = fv * dl / (dl + sh.y + 0.0001);"
+    "    if (w < 0.00196) discard;"
+    "    float self = floor(texture2D(q, u).r * 255.0 + 0.5);"
+    "    float lit = 1.0;"
+    "    for (int i = 0; i < 24; i++)"
+    "    {"
+    "        if (i >= n) break;"
+    "        if (float(i + 1) == self) continue;"
+    "        vec2 c = vec2(dot(m[3 * i], p), dot(m[3 * i + 1], p));"
+    "        if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) continue;"
+    "        vec4 e = texture2D(a, t[i].xy + c * ts);"
+    "        lit *= 1.0 - e.a * t[i].z * clamp((dot(m[3 * i + 2], p) - e.r) * 64.0 + 0.5, 0.0, 1.0);"
+    "    }"
+    "    gl_FragColor = vec4((1.0 - lit) * w);"
     "}";
 
 // Writes a caster's number wherever its own surface is the visible one, matched against the scene depth.
@@ -247,7 +258,8 @@ using fnGen           = void(APIENTRY*)(GLsizei, GLuint*);
 using fnBind          = void(APIENTRY*)(GLenum, GLuint);
 using fnAttachTex     = void(APIENTRY*)(GLenum, GLenum, GLenum, GLuint, GLint);
 using fnCheck         = GLenum(APIENTRY*)(GLenum);
-using fnDrawRange     = void(APIENTRY*)(GLenum, GLuint, GLuint, GLsizei, GLenum, const void*);
+using fnMultiDraw     = void(APIENTRY*)(GLenum, const GLsizei*, GLenum, const void* const*, GLsizei, const GLint*);
+using fnBufferData    = void(APIENTRY*)(GLenum, ptrdiff_t, const void*, GLenum);
 
 static fnCreateShader glCreateShader{};
 static fnShaderSource glShaderSource{};
@@ -270,30 +282,30 @@ static fnBind glBindFramebuffer{};
 static fnAttachTex glFramebufferTexture2D{};
 static fnCheck glCheckFramebufferStatus{};
 static fnEnum glActiveTexture{};
-static fnDrawRange glDrawRangeElements{};
+static fnMultiDraw glMultiDrawElementsBaseVertex{};
+static fnGen glGenBuffers{};
+static fnBufferData glBufferData{};
 
 static constexpr int32_t nCookie = 128;
 static constexpr int32_t nCookieColumns = 16;
-static constexpr int32_t nMaxCookies = 192;
+static constexpr int32_t nMaxCookies = 24;
 static constexpr GLsizei nAtlasW = nCookie * nCookieColumns;
 static constexpr GLsizei nAtlasH = nCookie * nMaxCookies / nCookieColumns;
 
-// Fade and blur tuning matching Call of Duty 2; eight times its cookie count so shadows reach eight times as far.
-static constexpr size_t nWantCookies = 96;
-static constexpr size_t nWantMargin = 8;
+// Call of Duty 2's sc_wantCount, sc_wantCountMargin and sc_count, with its fade and blur tuning.
+static constexpr size_t nWantCookies = 12;
+static constexpr size_t nWantMargin = 1;
 static constexpr float fFadeRange = 0.25f;
 static constexpr float fShrinkRate = 2.0f;
 static constexpr float fGrowRate = 5.0f;
 static constexpr float fCookieLength = 400.0f;
 static constexpr int32_t nBlurPasses = 2;
 
-// One surface: model to world matrix, local box, and its vertices and indexes. Tess copies live in the caster's
+// One surface: model to world matrix and its vertices and indexes. Tess copies live in the caster's
 // arrays at nRaw and nIndex with tess numbering from nBase; rigid surfaces point straight into the model.
 struct Batch
 {
     float W[12];
-    float aLow[3];
-    float aHigh[3];
     const float* pXyz;
     const uint16_t* pIndexes;
     size_t nRaw;
@@ -325,6 +337,7 @@ static GLuint nMaskFrame = 0;
 static GLsizei nMaskW = 0;
 static GLsizei nMaskH = 0;
 static GLint nTexCoordUnits = 1;
+static GLuint aBuffers[2]{};
 static std::vector<Caster> aCasters;
 static size_t nCasters = 0;
 static bool bShadows = false;
@@ -384,12 +397,14 @@ static bool Build()
     glFramebufferTexture2D = Get<fnAttachTex>("glFramebufferTexture2D", "glFramebufferTexture2DEXT");
     glCheckFramebufferStatus = Get<fnCheck>("glCheckFramebufferStatus", "glCheckFramebufferStatusEXT");
     glActiveTexture = Get<fnEnum>("glActiveTexture", "glActiveTextureARB");
-    glDrawRangeElements = Get<fnDrawRange>("glDrawRangeElements", "glDrawRangeElementsEXT");
+    glMultiDrawElementsBaseVertex = Get<fnMultiDraw>("glMultiDrawElementsBaseVertex");
+    glGenBuffers = Get<fnGen>("glGenBuffers", "glGenBuffersARB");
+    glBufferData = Get<fnBufferData>("glBufferData", "glBufferDataARB");
 
     if (!glCreateShader || !glShaderSource || !glCompileShader || !glCreateProgram || !glAttachShader || !glLinkProgram ||
         !glGetProgramiv || !glUseProgram || !glGetUniformLocation || !glUniform1i || !glUniform2f || !glUniform3f ||
         !glUniform4f || !glUniform4fv || !glBindBuffer || !glClientActiveTexture || !glGenFramebuffers || !glBindFramebuffer ||
-        !glFramebufferTexture2D || !glCheckFramebufferStatus || !glActiveTexture || !glDrawRangeElements)
+        !glFramebufferTexture2D || !glCheckFramebufferStatus || !glActiveTexture || !glMultiDrawElementsBaseVertex || !glGenBuffers || !glBufferData)
         return false;
 
     nCaster = Link(szCaster, szCasterVertex);
@@ -411,6 +426,7 @@ static bool Build()
     nMaskW = nMaskH = 0;
     aCache.clear();
     glGetIntegerv(nMaxTexCoords, &nTexCoordUnits);
+    glGenBuffers(2, aBuffers);
     return true;
 }
 
@@ -450,20 +466,12 @@ static void Cross(const float* a, const float* b, float* r)
 
 static float Luma(const float* p) { return p[0] * 0.299f + p[1] * 0.587f + p[2] * 0.114f; }
 
-static void Bound(Batch& b, const float* x)
+// Like Call of Duty 2, a shadow takes away the direct sun only; ambient and the sky's diffuse share stay lit.
+static void Light(uintptr_t nWorld, float& fDirect, float& fRest)
 {
-    float lx = 1e30f, ly = 1e30f, lz = 1e30f, hx = -1e30f, hy = -1e30f, hz = -1e30f;
-    for (int32_t v = 0; v < b.nVertices; ++v, x += b.nStride)
-    {
-        lx = x[0] < lx ? x[0] : lx;
-        ly = x[1] < ly ? x[1] : ly;
-        lz = x[2] < lz ? x[2] : lz;
-        hx = x[0] > hx ? x[0] : hx;
-        hy = x[1] > hy ? x[1] : hy;
-        hz = x[2] > hz ? x[2] : hz;
-    }
-    b.aLow[0] = lx, b.aLow[1] = ly, b.aLow[2] = lz;
-    b.aHigh[0] = hx, b.aHigh[1] = hy, b.aHigh[2] = hz;
+    fDirect = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDirect)), 0.0f);
+    fRest = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nAmbient)), 0.0f) +
+        (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDiffuse)), 0.0f);
 }
 
 static bool MakeCookies()
@@ -499,6 +507,7 @@ static bool MakeCookies()
 // Like Call of Duty 2, casters are chosen from their model bounds before any of them draws: nearest relative to size
 // first, the cutoff easing so about ninety six get a cookie and those near it fading. Only these have triangles copied.
 static uintptr_t aPicks[nMaxCookies];
+static float aBoxes[nMaxCookies][6];
 static float aFades[nMaxCookies];
 static int32_t nPicks = 0;
 static bool bPicked = false;
@@ -510,7 +519,16 @@ static void Pick()
     bPicked = true;
     nPicks = 0;
 
-    struct Rank { uintptr_t nEntity; float fPriority; };
+    // Sun too faint to move a pixel one 8 bit step, so nothing is copied or drawn.
+    const auto nWorld = *reinterpret_cast<const uintptr_t*>(g.nWorld);
+    const auto* pSun = reinterpret_cast<const float*>(g.nSunDir);
+    float fDirect = 0.0f, fRest = 0.0f;
+    if (nWorld)
+        Light(nWorld, fDirect, fRest);
+    if (!nWorld || Dot(pSun, pSun) < 1e-8f || fDirect * 510.0f <= fDirect + fRest)
+        return;
+
+    struct Rank { uintptr_t nEntity; float fPriority; float aBox[6]; };
     static std::vector<Rank> aRank;
     aRank.clear();
 
@@ -538,10 +556,17 @@ static void Pick()
         if (!(fSize > 0.0f))
             continue;
 
+        // The engine's own cull box, which holds the model in any pose.
+        Rank r{ e };
         float d[3];
         for (int32_t a = 0; a < 3; ++a)
-            d[a] = o[a] + (pMin[a] + pMax[a]) * 0.5f * fScale - pEye[a];
-        aRank.push_back({ e, std::sqrt(Dot(d, d)) / fSize });
+        {
+            r.aBox[a] = o[a] + pMin[a] * fScale;
+            r.aBox[3 + a] = o[a] + pMax[a] * fScale;
+            d[a] = (r.aBox[a] + r.aBox[3 + a]) * 0.5f - pEye[a];
+        }
+        r.fPriority = std::sqrt(Dot(d, d)) / fSize;
+        aRank.push_back(r);
     }
 
     std::sort(aRank.begin(), aRank.end(), [](const Rank& a, const Rank& b) { return a.fPriority < b.fPriority; });
@@ -562,6 +587,7 @@ static void Pick()
             break;
         }
         aPicks[nPicks] = r.nEntity;
+        std::copy(r.aBox, r.aBox + 6, aBoxes[nPicks]);
         aFades[nPicks++] = r.fPriority <= fCutoff * (1.0f - fFadeRange) ? 1.0f : (fCutoff - r.fPriority) / (fCutoff * fFadeRange);
     }
     fCutoff = (std::max)(fCutoff + (nTrend > 0 ? fStep * fGrowRate : nTrend < 0 ? -fStep * fShrinkRate : 0.0f), 0.0001f);
@@ -575,57 +601,55 @@ static bool Picked(uintptr_t nEntity)
     return false;
 }
 
-// Transforms each vertex of a caster once, to world space for the mask and through C (four rows over world space)
-// for its cookie, and appends its triangles numbered into those arrays.
-static std::vector<float> aWorldXyz;
-static std::vector<float> aCookieXyz;
-static std::vector<uint32_t> aDrawIndexes;
+// Surfaces go up untouched and the GPU moves them into the cookie and onto the screen. A run is a stretch of one
+// caster's surfaces sharing a matrix and stride, drawn in one call.
+struct Run
+{
+    float W[12];
+    uintptr_t nOffset;
+    int32_t nStride;
+    int32_t nFirst;
+    int32_t nCount;
+};
 
-static void Expand(const Caster& c, const float* C)
+static std::vector<float> aUpload;
+static std::vector<uint16_t> aUploadIndexes;
+static std::vector<Run> aRuns;
+static std::vector<GLsizei> aRunCounts;
+static std::vector<const void*> aRunOffsets;
+static std::vector<GLint> aRunBases;
+
+static void Stage(const Caster& c, size_t nRunStart)
 {
     for (const auto& b : c.aBatches)
     {
+        const auto nTriangles = b.nIndexes / 3;
+        if (nTriangles <= 0)
+            continue;
         const auto* x = b.pXyz ? b.pXyz : c.aRaw.data() + b.nRaw;
         const auto* pIndex = b.pIndexes ? b.pIndexes : c.aIndexes.data() + b.nIndex;
-        const auto* W = b.W;
 
-        float K[16];
-        for (int32_t r = 0; r < 4; ++r)
-        {
-            for (int32_t j = 0; j < 4; ++j)
-                K[r * 4 + j] = C[r * 4] * W[j] + C[r * 4 + 1] * W[4 + j] + C[r * 4 + 2] * W[8 + j];
-            K[r * 4 + 3] += C[r * 4 + 3];
-        }
+        const auto nAt = aUpload.size();
+        aUpload.resize(nAt + static_cast<size_t>(b.nVertices) * b.nStride);
+        std::memcpy(aUpload.data() + nAt, x, ((b.nVertices - 1) * b.nStride + 3) * sizeof(float));
+        const auto nIndexAt = aUploadIndexes.size();
+        aUploadIndexes.resize(nIndexAt + nTriangles * 3);
+        std::memcpy(aUploadIndexes.data() + nIndexAt, pIndex, nTriangles * 3 * sizeof(uint16_t));
 
-        const auto nWorld = aWorldXyz.size(), nCookieAt = aCookieXyz.size();
-        const auto nFirst = static_cast<uint32_t>(nWorld / 3);
-        aWorldXyz.resize(nWorld + b.nVertices * 3);
-        aCookieXyz.resize(nCookieAt + b.nVertices * 4);
-        auto* pWorld = aWorldXyz.data() + nWorld;
-        auto* pCookie = aCookieXyz.data() + nCookieAt;
-        for (int32_t v = 0; v < b.nVertices; ++v, x += b.nStride, pWorld += 3, pCookie += 4)
+        if (aRuns.size() == nRunStart || aRuns.back().nStride != b.nStride || memcmp(aRuns.back().W, b.W, sizeof(b.W)))
         {
-            for (int32_t r = 0; r < 3; ++r)
-                pWorld[r] = W[r * 4] * x[0] + W[r * 4 + 1] * x[1] + W[r * 4 + 2] * x[2] + W[r * 4 + 3];
-            for (int32_t r = 0; r < 4; ++r)
-                pCookie[r] = K[r * 4] * x[0] + K[r * 4 + 1] * x[1] + K[r * 4 + 2] * x[2] + K[r * 4 + 3];
+            Run r{};
+            std::copy(b.W, b.W + 12, r.W);
+            r.nOffset = nAt * sizeof(float);
+            r.nStride = b.nStride;
+            r.nFirst = static_cast<int32_t>(aRunCounts.size());
+            aRuns.push_back(r);
         }
-
-        const auto nTriangles = b.nIndexes / 3;
-        const auto nOld = aDrawIndexes.size();
-        aDrawIndexes.resize(nOld + nTriangles * 3);
-        auto* pOut = aDrawIndexes.data() + nOld;
-        const auto nCount = static_cast<uint32_t>(b.nVertices);
-        for (int32_t n = 0; n < nTriangles; ++n, pIndex += 3, pOut += 3)
-        {
-            const auto k0 = static_cast<uint32_t>(pIndex[0] - b.nBase);
-            const auto k1 = static_cast<uint32_t>(pIndex[1] - b.nBase);
-            const auto k2 = static_cast<uint32_t>(pIndex[2] - b.nBase);
-            const auto bOk = k0 < nCount && k1 < nCount && k2 < nCount;
-            pOut[0] = nFirst + (bOk ? k0 : 0);
-            pOut[1] = nFirst + (bOk ? k1 : 0);
-            pOut[2] = nFirst + (bOk ? k2 : 0);
-        }
+        auto& r = aRuns.back();
+        ++r.nCount;
+        aRunCounts.push_back(nTriangles * 3);
+        aRunOffsets.push_back(reinterpret_cast<const void*>(nIndexAt * sizeof(uint16_t)));
+        aRunBases.push_back(static_cast<GLint>((nAt * sizeof(float) - r.nOffset) / (b.nStride * sizeof(float))) - b.nBase);
     }
 }
 
@@ -646,10 +670,8 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     if (!bReady || !nWorld || fSunLength < 1e-4f)
         return;
 
-    // Like Call of Duty 2, a shadow takes away the direct sun only; ambient and the sky's diffuse share stay lit.
-    const auto fDirect = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDirect)), 0.0f);
-    const auto fRest = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nAmbient)), 0.0f) +
-        (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDiffuse)), 0.0f);
+    float fDirect, fRest;
+    Light(nWorld, fDirect, fRest);
 
     const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
     const auto fFogMode = !fog.nEnabled ? 0.0f : fog.nMode == GL_LINEAR ? 1.0f : fog.nMode == GL_EXP ? 2.0f : 3.0f;
@@ -664,11 +686,14 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
 
     static float aRows[nMaxCookies * 12];
     static float aTiles[nMaxCookies * 4];
-    static size_t aFirst[nMaxCookies + 1];
-    static size_t aVertexFirst[nMaxCookies + 1];
-    aWorldXyz.clear();
-    aCookieXyz.clear();
-    aDrawIndexes.clear();
+    static float aClip[nMaxCookies * 16];
+    static size_t aRunFirst[nMaxCookies + 1];
+    aUpload.clear();
+    aUploadIndexes.clear();
+    aRuns.clear();
+    aRunCounts.clear();
+    aRunOffsets.clear();
+    aRunBases.clear();
 
     int32_t nCookies = 0;
     for (int32_t k = 0; k < nPicks; ++k)
@@ -680,24 +705,23 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
         if (!p)
             continue;
 
-        // Box along the sun around every surface's own box.
+        // Like Call of Duty 2, the box along the sun is fitted to the caster's world box corners.
         float aLow[3] = { 1e30f, 1e30f, 1e30f }, aHigh[3] = { -1e30f, -1e30f, -1e30f };
-        for (const auto& b : p->aBatches)
         {
+            const auto* B = aBoxes[k];
             for (int32_t nCorner = 0; nCorner < 8; ++nCorner)
             {
-                const float x[3] = { (nCorner & 1) ? b.aHigh[0] : b.aLow[0], (nCorner & 2) ? b.aHigh[1] : b.aLow[1], (nCorner & 4) ? b.aHigh[2] : b.aLow[2] };
-                float w[3];
-                for (int32_t a = 0; a < 3; ++a)
-                    w[a] = b.W[a * 4] * x[0] + b.W[a * 4 + 1] * x[1] + b.W[a * 4 + 2] * x[2] + b.W[a * 4 + 3];
-                const float aLight[3] = { Dot(w, R), Dot(w, U), Dot(w, F) };
+                const float w[3] = { B[(nCorner & 1) ? 3 : 0], B[(nCorner & 2) ? 4 : 1], B[(nCorner & 4) ? 5 : 2] };
+                const float l[3] = { Dot(w, R), Dot(w, U), Dot(w, F) };
                 for (int32_t a = 0; a < 3; ++a)
                 {
-                    aLow[a] = aLight[a] < aLow[a] ? aLight[a] : aLow[a];
-                    aHigh[a] = aLight[a] > aHigh[a] ? aLight[a] : aHigh[a];
+                    aLow[a] = l[a] < aLow[a] ? l[a] : aLow[a];
+                    aHigh[a] = l[a] > aHigh[a] ? l[a] : aHigh[a];
                 }
             }
         }
+        aRunFirst[nCookies] = aRuns.size();
+        Stage(*p, aRuns.size());
 
         // Silhouette fills 15/16 of the tile so the blur has room. Depth is stored as 0.5 plus the distance past the
         // box middle over the cookie length, so the cleared 0.5 reads as the middle like Call of Duty 2.
@@ -724,6 +748,7 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
             U[0] * fScaleY, U[1] * fScaleY, U[2] * fScaleY, -fCenterY * fScaleY,
             F[0] / fHalf, F[1] / fHalf, F[2] / fHalf, -fMid / fHalf,
             F[0] / fCookieLength, F[1] / fCookieLength, F[2] / fCookieLength, 0.5f - fMid / fCookieLength };
+        std::copy(C, C + 16, aClip + nCookies * 16);
 
         const auto nTileX = nCookies % nCookieColumns, nTileY = nCookies / nCookieColumns;
         auto* t = aTiles + nCookies * 4;
@@ -732,13 +757,9 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
         t[2] = aFades[k];
         t[3] = 0.0f;
 
-        aFirst[nCookies] = aDrawIndexes.size();
-        aVertexFirst[nCookies] = aWorldXyz.size() / 3;
-        Expand(*p, C);
         ++nCookies;
     }
-    aFirst[nCookies] = aDrawIndexes.size();
-    aVertexFirst[nCookies] = aWorldXyz.size() / 3;
+    aRunFirst[nCookies] = aRuns.size();
 
     const auto nTexW = nX + nW, nTexH = nY + nH;
     if (nCookies && !bCookies)
@@ -763,12 +784,16 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     if (!nCookies || !bCookies)
         return;
 
-    const auto Draw = [&](int32_t i)
+    const auto Draw = [&](int32_t i, auto&& Matrix)
     {
-        const auto nCount = static_cast<GLsizei>(aFirst[i + 1] - aFirst[i]);
-        if (nCount)
-            glDrawRangeElements(GL_TRIANGLES, static_cast<GLuint>(aVertexFirst[i]), static_cast<GLuint>(aVertexFirst[i + 1] - 1), nCount,
-                GL_UNSIGNED_INT, aDrawIndexes.data() + aFirst[i]);
+        for (auto n = aRunFirst[i]; n < aRunFirst[i + 1]; ++n)
+        {
+            const auto& r = aRuns[n];
+            Matrix(r.W);
+            glVertexPointer(3, GL_FLOAT, r.nStride * static_cast<GLsizei>(sizeof(float)), reinterpret_cast<const void*>(r.nOffset));
+            glMultiDrawElementsBaseVertex(GL_TRIANGLES, aRunCounts.data() + r.nFirst, GL_UNSIGNED_SHORT, aRunOffsets.data() + r.nFirst,
+                r.nCount, aRunBases.data() + r.nFirst);
+        }
     };
 
     glViewport(0, 0, nAtlasW, nAtlasH);
@@ -785,8 +810,10 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     glUseProgram(nCaster);
 
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
-    glBindBuffer(nArrayBuffer, 0);
-    glBindBuffer(nElementBuffer, 0);
+    glBindBuffer(nArrayBuffer, aBuffers[0]);
+    glBufferData(nArrayBuffer, aUpload.size() * sizeof(float), aUpload.data(), nStreamDraw);
+    glBindBuffer(nElementBuffer, aBuffers[1]);
+    glBufferData(nElementBuffer, aUploadIndexes.size() * sizeof(uint16_t), aUploadIndexes.data(), nStreamDraw);
     for (const GLenum nArray : { GLenum(GL_COLOR_ARRAY), GLenum(GL_NORMAL_ARRAY), GLenum(GL_INDEX_ARRAY), GLenum(GL_EDGE_FLAG_ARRAY), nSecondaryArray, nFogCoordArray })
         glDisableClientState(nArray);
     for (GLint i = 0; i < (std::min)(nTexCoordUnits, 8); ++i)
@@ -796,17 +823,26 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     }
     glClientActiveTexture(nTexture0);
     glEnableClientState(GL_VERTEX_ARRAY);
-    glVertexPointer(4, GL_FLOAT, 0, aCookieXyz.data());
 
+    // Cookie rows times the surface matrix.
+    const auto nClip = Uniform(nCaster, "r");
     for (int32_t i = 0; i < nCookies; ++i)
     {
         glViewport((i % nCookieColumns) * nCookie + 1, (i / nCookieColumns) * nCookie + 1, nCookie - 2, nCookie - 2);
-        Draw(i);
+        const auto* C = aClip + i * 16;
+        Draw(i, [&](const float* W)
+        {
+            float K[16];
+            for (int32_t r = 0; r < 4; ++r)
+                for (int32_t j = 0; j < 4; ++j)
+                    K[r * 4 + j] = C[r * 4] * W[j] + C[r * 4 + 1] * W[4 + j] + C[r * 4 + 2] * W[8 + j] + (j == 3 ? C[r * 4 + 3] : 0.0f);
+            glUniform4fv(nClip, 4, K);
+        });
     }
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
 
-    glViewport(0, 0, nAtlasW, nAtlasH);
+    glViewport(0, 0, nAtlasW, (nCookies + nCookieColumns - 1) / nCookieColumns * nCookie);
     glUseProgram(nCookieBlur);
     const auto nShift = Uniform(nCookieBlur, "s");
     for (int32_t i = 0; i < nBlurPasses; ++i)
@@ -833,19 +869,28 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     glLoadMatrixf(pProj);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
-    glLoadMatrixf(reinterpret_cast<const float*>(g.nViewMatrix));
-    glVertexPointer(3, GL_FLOAT, 0, aWorldXyz.data());
+    // View times the surface matrix, column major.
+    const auto* V = reinterpret_cast<const float*>(g.nViewMatrix);
     const auto nMaskId = Uniform(nMask, "c");
     for (int32_t i = 0; i < nCookies; ++i)
     {
         const auto f = static_cast<float>(i + 1) / 255.0f;
         glUniform4f(nMaskId, f, f, f, f);
-        Draw(i);
+        Draw(i, [&](const float* W)
+        {
+            float M[16];
+            for (int32_t j = 0; j < 4; ++j)
+                for (int32_t r = 0; r < 4; ++r)
+                    M[j * 4 + r] = V[r] * W[j] + V[4 + r] * W[4 + j] + V[8 + r] * W[8 + j] + (j == 3 ? V[12 + r] : 0.0f);
+            glLoadMatrixf(M);
+        });
     }
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+    glBindBuffer(nArrayBuffer, 0);
+    glBindBuffer(nElementBuffer, 0);
     glPopClientAttrib();
 
     glActiveTexture(nTexture0 + 2);
@@ -917,7 +962,6 @@ static void AddRigid(Caster& c, const float* W)
     b.nStride = engine::nXStride;
     b.nVertices = nVertices;
     b.nIndexes = nTriangles * 3;
-    Bound(b, b.pXyz);
     c.aBatches.push_back(b);
 }
 
@@ -936,7 +980,6 @@ static void AddTess(Caster& c, const float* W, int32_t nVertexStart, int32_t nVe
     const auto* pIndexes = reinterpret_cast<const uint16_t*>(g.nTessIndexes) + nIndexStart;
     c.aRaw.insert(c.aRaw.end(), pIn, pIn + nVertices * nComponents);
     c.aIndexes.insert(c.aIndexes.end(), pIndexes, pIndexes + nIndexes);
-    Bound(b, c.aRaw.data() + b.nRaw);
     c.aBatches.push_back(b);
 }
 
