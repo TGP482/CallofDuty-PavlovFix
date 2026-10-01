@@ -189,6 +189,7 @@ static float fEdge = 0.0f;
 static uintptr_t nCgameBase = 0;
 
 static int32_t nHudDepth = 0;
+static bool bMenuPaint = false;
 static int32_t nCrosshairDepth = 0;
 
 static bool bConsoleHud = false;
@@ -252,6 +253,13 @@ static void AdjustRect(float* pX, float* pWidth)
         *pX -= fEdge;
     else if (fLeft >= fScreenWidth * 0.5f)
         *pX += fEdge;
+    else if (bMenuPaint)
+    {
+        // A long weapon name backdrop reaches over the centre yet still hangs off the ammo box.
+        const float fOffset = (fLeft + fRight - fScreenWidth) * 0.5f;
+        if (std::fabs(fOffset) > fScreenWidth * 0.05f)
+            *pX += (fOffset < 0.0f) ? -fEdge : fEdge;
+    }
 }
 
 static void AdjustQuad(float* pVerts)
@@ -278,9 +286,9 @@ static void AdjustQuad(float* pVerts)
         pVerts[i] += fX - fLeft;
 }
 
-// Text is handed over in 640 space and scaled by the engine. It is anchored on where it starts
-// rather than on how far it reaches, so a left aligned block stays a block whatever each line
-// measures, and text with equal margins is taken as centred. The width comes from the measurement
+// Text is handed over in 640 space and scaled by the engine. It is anchored on the edge it
+// sits nearer, an unmeasured line counting from where it starts so a left aligned block stays a
+// block, and text with equal margins is taken as centred. The width comes from the measurement
 // cgame itself takes before it centres a string; measuring again here would run the string through
 // the engine's own formatting buffer a second time and corrupt the text waiting to be drawn.
 static intptr_t nMeasuredText = 0;
@@ -298,7 +306,7 @@ static void AdjustText(intptr_t* pArgs)
         return;
 
     const float fShift = fEdge * fVirtualWidth / fScreenWidth;
-    *pX += (*pX < fVirtualWidth * 0.5f) ? -fShift : fShift;
+    *pX += (fLeftMargin < fRightMargin) ? -fShift : fShift;
 }
 
 // The engine's own message windows take a whole number column in the 640 space.
@@ -631,7 +639,9 @@ static void MenuPaint_Hook()
     ApplyHudLayout();
 
     ++nHudDepth;
+    bMenuPaint = true;
     pMenuPaintHook->ccall<void>();
+    bMenuPaint = false;
     --nHudDepth;
 }
 
