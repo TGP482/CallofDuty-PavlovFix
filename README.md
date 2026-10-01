@@ -62,6 +62,19 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 </div>
 
 - **Shadows** - Added soft sun shadows cast by characters, vehicles and props onto the world, similar to Call of Duty 2.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/c73813ec-bc59-47d6-bb9d-14d17a3399fa"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/3187ac39-29c2-484d-91af-0a4bfb640196"></td>
+    </tr>
+    <tr>
+      <td align="center">Off</td>
+      <td align="center">On</td>
+    </tr>
+  </table>
+</div>
+
 - **Draw Distance** - Increases how far characters, trees, foliage and props keep their full detail and stay drawn, from the default up to 2x, 4x, 6x or 8x.
 - **Pickup Glow** - Shows or hides the pulsing glow on health kits, grenade crates and other pickups.
 
