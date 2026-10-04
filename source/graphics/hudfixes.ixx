@@ -173,10 +173,12 @@ static constexpr HudLayout aHudLayout[] =
 static constexpr float fConsoleStretch = 4.0f / 3.0f;
 
 // 360 message window at 50 stretched, 60 higher than the pc; subtitles at 142,365 against 135,425.
+// Its hud element text is drawn 65 higher, which keeps the intro location lines off the subtitles.
 static constexpr intptr_t nConsoleMessageX = 67;
 static constexpr intptr_t nConsoleMessageRaise = 60;
 static constexpr intptr_t nConsoleSubtitleX = 142;
 static constexpr intptr_t nConsoleSubtitleY = 365;
+static constexpr float fConsoleElementRaise = 65.0f;
 
 static constexpr float fVirtualWidth = 640.0f;
 static constexpr float fVirtualHeight = 480.0f;
@@ -190,6 +192,7 @@ static uintptr_t nCgameBase = 0;
 
 static int32_t nHudDepth = 0;
 static bool bMenuPaint = false;
+static bool bHudElements = false;
 static int32_t nCrosshairDepth = 0;
 
 static bool bConsoleHud = false;
@@ -648,7 +651,9 @@ static void MenuPaint_Hook()
 static void HudElements_Hook()
 {
     ++nHudDepth;
+    bHudElements = true;
     pHudElementsHook->ccall<void>();
+    bHudElements = false;
     --nHudDepth;
 }
 
@@ -726,6 +731,9 @@ static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
         pArgs[1] = nConsoleSubtitleX;
         pArgs[2] = nConsoleSubtitleY;
     }
+
+    if (pArgs && bConsoleHud && bHudElements && pArgs[0] == engine::nDrawText)
+        reinterpret_cast<float*>(pArgs)[2] -= fConsoleElementRaise;
 
     const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
 
