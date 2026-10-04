@@ -81,6 +81,10 @@ namespace engine
         // First overlay draw in CG_DrawAdsOverlay, shader in the ninth argument.
         uintptr_t nScopeOverlay;
         uint8_t bScopeOverlay[5];
+
+        // Draws one hud element, and which register it takes the element in.
+        uintptr_t nElementDraw;
+        bool bElementInEcx;
     };
 
     constexpr Addresses kBase
@@ -96,6 +100,7 @@ namespace engine
         0x34670, { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A, 0x8B, 0x06, 0x8B, 0x4E, 0x04 }, false,
         0x246380, 0xCEB20, 0x910, 0xC0, 0x510, 0xE0,
         0xF8A4, { 0xE8, 0x27, 0x35, 0x01, 0x00 },
+        0x18570, false,
     };
 
     constexpr Addresses kUO
@@ -111,6 +116,7 @@ namespace engine
         0x3D110, { 0x51, 0x57, 0x33, 0xFF, 0x3B, 0xCF, 0x0F, 0x84, 0x8A, 0x00, 0x00, 0x00 }, true,
         0x13F0E0, 0x13D4F8, 0x920, 0xC4, 0x520, 0xE4,
         0x111EE, { 0xE8, 0x7D, 0x95, 0x01, 0x00 },
+        0x1F950, true,
     };
 
     // The same in both builds.
@@ -118,6 +124,7 @@ namespace engine
     constexpr uint8_t bCgameSyscall[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8 };
     constexpr uint8_t bBlurDraw[] = { 0x6A, 0x00, 0x6A, 0x00, 0xE8 };
     constexpr uint8_t bHudElements[] = { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 };
+    constexpr uint8_t bElementDraw[] = { 0xB8, 0x44, 0x20, 0x00, 0x00, 0xE8 };
     constexpr uint8_t bObjectivesBegin[] = { 0x83, 0xEC, 0x74, 0x53, 0x56, 0x57 };
     constexpr uint8_t bObjectivesEnd[] = { 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x74, 0xC3 };
     constexpr uint8_t bCrosshairBegin[] = { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 };
@@ -128,6 +135,7 @@ namespace engine
     constexpr uintptr_t nWindowName = 0x20;
 
     constexpr intptr_t nTextWidth     = 0x35;
+    constexpr intptr_t nTextHeight    = 0x36;
     constexpr intptr_t nDrawText      = 0x37;
     constexpr intptr_t nStretchPic    = 0x4B;
     constexpr intptr_t nRotatedPic    = 0x4D;
@@ -183,6 +191,12 @@ static constexpr intptr_t nConsoleSubtitleX = 142;
 static constexpr intptr_t nConsoleSubtitleY = 365;
 static constexpr float fConsoleElementRaise = 65.0f;
 
+// 360 objectives list at 79,70 against 20,150, tick box at 65, lines at 0.315 against 0.28.
+static constexpr float fConsoleObjectiveX = 59.0f + 65.0f * (fConsoleStretch - 1.0f);
+static constexpr float fConsoleObjectiveY = -80.0f;
+static constexpr float fObjectiveScale = 0.28f;
+static constexpr float fConsoleObjectiveScale = 0.315f;
+
 static constexpr float fVirtualWidth = 640.0f;
 static constexpr float fVirtualHeight = 480.0f;
 
@@ -196,6 +210,10 @@ static uintptr_t nCgameBase = 0;
 static int32_t nHudDepth = 0;
 static bool bMenuPaint = false;
 static bool bHudElements = false;
+static bool bObjectives = false;
+static int32_t* pElement = nullptr;
+static bool bTankHud = false;
+static bool bTankHudSeen = false;
 static int32_t nCrosshairDepth = 0;
 
 static bool bConsoleHud = false;
@@ -215,6 +233,7 @@ static SafetyHookInline* pHudElementsHook = nullptr;
 static SafetyHookMid* pObjectivesBeginHook = nullptr;
 static SafetyHookMid* pObjectivesEndHook = nullptr;
 static SafetyHookMid* pScopeOverlayHook = nullptr;
+static SafetyHookMid* pElementDrawHook = nullptr;
 
 static bool IsWide()
 {
@@ -600,6 +619,68 @@ static void PlaceItems(uintptr_t nMenu, float fScale)
     }
 }
 
+// hudelem_t: type, x, y, fontScale, font, alignX, alignY, width at 12, height at 13.
+// The 360 scripts place these apart from the pc ones. Pc values in, 360 values out, sizes uniform.
+static const int32_t nTankBarX = static_cast<int32_t>(Stretched(575.0f, 1));
+static const int32_t nTankIconX = 530 + nTankBarX - 575;
+static const int32_t nFlakIconX = static_cast<int32_t>(Stretched(602.0f, 1)) - 32;
+static const int32_t nClockX = static_cast<int32_t>(Stretched(44.0f, -1)) + 32;
+
+static void ConsoleElement(int32_t* p)
+{
+    const bool bShader = p[0] == 3;
+    const auto At = [&](int32_t nX, int32_t nY) { return p[1] == nX && p[2] == nY; };
+
+    // Mission timer, left at 460 or 470 against centred at 320,110 and 1.2 scale.
+    if ((p[0] == 4 || p[0] == 5) && p[5] == 0 && p[6] == 1 && (p[1] == 460 || p[1] == 470))
+    {
+        p[5] = 1;
+        p[1] = 320;
+        p[2] = 110;
+        *reinterpret_cast<float*>(&p[3]) = 1.2f;
+    }
+    // Tank health bar, 635,450 against 575,390.
+    else if (bShader && p[5] == 2 && p[6] == 2 && (At(635, 450) || At(nTankBarX, 390)))
+    {
+        p[1] = nTankBarX;
+        p[2] = 390;
+        bTankHudSeen = true;
+    }
+    // Fire ready icon, 590,420 against 530,360 beside the tank bar and 570,360 on a flak gun.
+    else if (bShader && p[5] == 1 && p[6] == 1 && p[12] == 64 && p[13] == 64 &&
+        (At(590, 420) || At(nTankIconX, 360) || At(nFlakIconX, 360)))
+    {
+        p[1] = bTankHud ? nTankIconX : nFlakIconX;
+        p[2] = 360;
+    }
+    // Stopwatch at 36, the 360's setClock adds 40.
+    else if ((p[0] == 8 || p[0] == 9) && p[1] == 36)
+        p[1] = nClockX;
+}
+
+static void ConsoleObjectives(intptr_t* pArgs)
+{
+    auto* pFloat = reinterpret_cast<float*>(pArgs);
+
+    switch (pArgs[0])
+    {
+    case engine::nTextHeight:
+        if (pFloat[2] == fObjectiveScale)
+            pFloat[2] = fConsoleObjectiveScale;
+        break;
+    case engine::nDrawText:
+        pFloat[1] += fConsoleObjectiveX;
+        pFloat[2] += fConsoleObjectiveY;
+        if (pFloat[4] == fObjectiveScale)
+            pFloat[4] = fConsoleObjectiveScale;
+        break;
+    case engine::nStretchPic:
+        pFloat[1] += fConsoleObjectiveX * fScreenWidth / fVirtualWidth;
+        pFloat[2] += fConsoleObjectiveY * fScreenHeight / fVirtualHeight;
+        break;
+    }
+}
+
 static void ApplyHudLayout()
 {
     const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + g.nMenuCount);
@@ -655,18 +736,32 @@ static void HudElements_Hook()
 {
     ++nHudDepth;
     bHudElements = true;
+    bTankHudSeen = false;
     pHudElementsHook->ccall<void>();
+    bTankHud = bTankHudSeen;
+    pElement = nullptr;
     bHudElements = false;
     --nHudDepth;
+}
+
+static void ElementDraw_Hook(SafetyHookContext& ctx)
+{
+    pElement = reinterpret_cast<int32_t*>(g.bElementInEcx ? ctx.ecx : ctx.esi);
+
+    if (bConsoleHud)
+        ConsoleElement(pElement);
 }
 
 static void HudBegin_Hook(SafetyHookContext&)
 {
     ++nHudDepth;
+    bObjectives = true;
 }
 
 static void HudEnd_Hook(SafetyHookContext&)
 {
+    bObjectives = false;
+
     if (nHudDepth > 0)
         --nHudDepth;
 }
@@ -688,6 +783,9 @@ static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
     const bool bCrosshair = pArgs && nCrosshairDepth && fScreenHeight > 0.0f &&
         (pArgs[0] == engine::nStretchPic || pArgs[0] == engine::nRotatedPic);
 
+    if (pArgs && bConsoleHud && bObjectives)
+        ConsoleObjectives(pArgs);
+
     if (bCrosshair)
         AdjustCrosshair(pArgs, pArgs[0] == engine::nRotatedPic);
     else if (pArgs && IsWide())
@@ -706,7 +804,8 @@ static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
                 AdjustQuad(reinterpret_cast<float*>(pArgs[1]));
             break;
         case engine::nDrawText:
-            if (nHudDepth)
+            // A centred element draws label and value apart, anchoring each would pull them apart.
+            if (nHudDepth && !(pElement && pElement[5] == 1 && pElement[1] == 320))
                 AdjustText(pArgs);
             break;
         case engine::nMessageWindow:
@@ -871,8 +970,16 @@ public:
                     pScopeOverlayHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBase + g.nScopeOverlay), ScopeOverlay_Hook));
                 else
                     LogWarn("Hud: scope overlay not found");
+
+                if (Matches(nBase + g.nElementDraw, engine::bElementDraw, sizeof(engine::bElementDraw)))
+                    pElementDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBase + g.nElementDraw), ElementDraw_Hook));
+                else
+                    LogWarn("Hud: element draw not found");
+
                 nHudDepth = 0;
                 nCrosshairDepth = 0;
+                bObjectives = false;
+                pElement = nullptr;
 
                 pMenuPaintHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nMenus), MenuPaint_Hook));
                 pHudElementsHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nElements), HudElements_Hook));
