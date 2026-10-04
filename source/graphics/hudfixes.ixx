@@ -160,17 +160,20 @@ struct HudLayout
     float fTextScale, fConsoleTextScale;
 };
 
+static constexpr float fConsoleStretch = 4.0f / 3.0f;
+
+// The compass disc ends 201/256 across its texture and is narrower round than stretched, so its neighbours close the gap.
+static constexpr float fCompassSlack = 160.0f * (201.0f / 256.0f) * (1.0f - 1.2f / fConsoleStretch);
+
 static constexpr HudLayout aHudLayout[] =
 {
     { "Cursorhints", 300.0f, 325.0f, 300.0f, 280.0f, 1.0f, "", 0.21f, 0.3f },
-    { "stance", 100.0f, 434.375f, 140.0f, 379.375f, 1.2f, "", 0.21f, 0.3f },
-    { "tankstatus", 100.0f, 434.375f, 140.0f, 394.375f, 1.0f, nullptr, 0.0f, 0.0f },
+    { "stance", 100.0f, 434.375f, 140.0f - fCompassSlack, 379.375f, 1.2f, "", 0.21f, 0.3f },
+    { "tankstatus", 100.0f, 434.375f, 140.0f - fCompassSlack, 394.375f, 1.0f, nullptr, 0.0f, 0.0f },
     { "weaponinfo", 0.0f, 420.375f, -53.0f, 365.375f, 1.0f, "ammotex", 0.21f, 0.325f },
     { "Health", 488.0f, 460.0f, 435.0f, 405.0f, 1.0f, nullptr, 0.0f, 0.0f },
     { "Compass", -25.0f, 345.0f, 15.0f, 290.0f, 1.2f, nullptr, 0.0f, 0.0f },
 };
-
-static constexpr float fConsoleStretch = 4.0f / 3.0f;
 
 // 360 message window at 50 stretched, 60 higher than the pc; subtitles at 142,365 against 135,425.
 // Its hud element text is drawn 65 higher, which keeps the intro location lines off the subtitles.
