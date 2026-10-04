@@ -85,6 +85,9 @@ namespace engine
         // Draws one hud element, and which register it takes the element in.
         uintptr_t nElementDraw;
         bool bElementInEcx;
+
+        // call re.DrawStretchPic in CL_UISystemCalls, esp on the nine arguments.
+        uintptr_t nUiStretchPic;
     };
 
     constexpr Addresses kBase
@@ -101,6 +104,7 @@ namespace engine
         0x246380, 0xCEB20, 0x910, 0xC0, 0x510, 0xE0,
         0xF8A4, { 0xE8, 0x27, 0x35, 0x01, 0x00 },
         0x18570, false,
+        0x00410E50,
     };
 
     constexpr Addresses kUO
@@ -117,6 +121,7 @@ namespace engine
         0x13F0E0, 0x13D4F8, 0x920, 0xC4, 0x520, 0xE4,
         0x111EE, { 0xE8, 0x7D, 0x95, 0x01, 0x00 },
         0x1F950, true,
+        0x0041205B,
     };
 
     // The same in both builds.
@@ -125,6 +130,7 @@ namespace engine
     constexpr uint8_t bBlurDraw[] = { 0x6A, 0x00, 0x6A, 0x00, 0xE8 };
     constexpr uint8_t bHudElements[] = { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 };
     constexpr uint8_t bElementDraw[] = { 0xB8, 0x44, 0x20, 0x00, 0x00, 0xE8 };
+    constexpr uint8_t bUiStretchPic[] = { 0x52, 0x50, 0x51, 0xFF, 0x15 };
     constexpr uint8_t bObjectivesBegin[] = { 0x83, 0xEC, 0x74, 0x53, 0x56, 0x57 };
     constexpr uint8_t bObjectivesEnd[] = { 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x74, 0xC3 };
     constexpr uint8_t bCrosshairBegin[] = { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 };
@@ -134,6 +140,7 @@ namespace engine
     constexpr uintptr_t nHudElementsCheck = 5;
     constexpr uintptr_t nWindowName = 0x20;
 
+    constexpr intptr_t nRegisterShader = 0x31;
     constexpr intptr_t nTextWidth     = 0x35;
     constexpr intptr_t nTextHeight    = 0x36;
     constexpr intptr_t nDrawText      = 0x37;
@@ -888,14 +895,8 @@ static void BlurDraw_Hook(SafetyHookContext& ctx)
     pArgs[2] = fSpanWidth;
 }
 
-// The scope only fills the 4:3 box, so the strips past it get the same edge texel the game fills with.
-static void ScopeOverlay_Hook(SafetyHookContext& ctx)
+static void FillSides(intptr_t nShader)
 {
-    if (!IsWide())
-        return;
-
-    const auto nShader = reinterpret_cast<intptr_t*>(ctx.esp)[8];
-
     for (const float fX : { -fEdge, fScreenWidth })
     {
         const float aRect[] = { fX, 0.0f, fEdge, fScreenHeight, 0.0f, 0.0f, 0.0f, 1.0f };
@@ -904,6 +905,29 @@ static void ScopeOverlay_Hook(SafetyHookContext& ctx)
         aArgs[9] = nShader;
         CgameSyscallHook.ccall<intptr_t>(aArgs);
     }
+}
+
+// The scope only fills the 4:3 box, so the strips past it get the same edge texel the game fills with.
+static void ScopeOverlay_Hook(SafetyHookContext& ctx)
+{
+    if (!IsWide())
+        return;
+
+    FillSides(reinterpret_cast<intptr_t*>(ctx.esp)[8]);
+}
+
+// A full 4:3 menu picture leaves the game showing either side of it, so the strips go black with it.
+static SafetyHookMid* pUiStretchPicHook = nullptr;
+
+static void UiStretchPic_Hook(SafetyHookContext& ctx)
+{
+    const auto* pPic = reinterpret_cast<float*>(ctx.esp);
+
+    if (!IsWide() || pPic[0] > 1.0f || pPic[1] > 1.0f || pPic[2] < fScreenWidth - 1.0f || pPic[3] < fScreenHeight - 1.0f)
+        return;
+
+    intptr_t aArgs[] = { engine::nRegisterShader, reinterpret_cast<intptr_t>("black"), 5 };
+    FillSides(CgameSyscallHook.ccall<intptr_t>(aArgs));
 }
 
 static void InstallHooks()
@@ -924,6 +948,11 @@ static void InstallHooks()
         pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nRestoreLine), RestoreLine_Hook));
     else
         LogWarn("Hud: message restore not found");
+
+    if (Matches(g.nUiStretchPic - 3, engine::bUiStretchPic, sizeof(engine::bUiStretchPic)))
+        pUiStretchPicHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nUiStretchPic), UiStretchPic_Hook));
+    else
+        LogWarn("Hud: ui picture draw not found");
 
     LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
 }
