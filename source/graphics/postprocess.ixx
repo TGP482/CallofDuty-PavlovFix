@@ -35,12 +35,14 @@ namespace engine
         // glState.currenttmu and currenttextures, the engine's own record of what is bound (GL_SelectTexture 0x4F3810).
         uintptr_t nActiveTmu;
         uintptr_t nTextures;
+        // Just before each surface is submitted; [esp+1C] holds its entity number.
+        uintptr_t nSurface;
     };
 
     constexpr Addresses kBase{ 0x004CC779, 0x004CCB3B, { 0xA1, 0x48, 0x95, 0x54, 0x01 }, 0x01549950, 0x01549970, 0x015496EC,
-        0x01535920, 0x015345A0, 0x015345A8 };
+        0x01535920, 0x015345A0, 0x015345A8, 0x004CCAFD };
     constexpr Addresses kUO{ 0x004D78C9, 0x004D7C96, { 0xA1, 0xAC, 0xCB, 0x7B, 0x04 }, 0x047A7690, 0x047A76B0, 0x047A742C,
-        0x047A8F80, 0x047BDEE0, 0x047BDEE8 };
+        0x047A8F80, 0x047BDEE0, 0x047BDEE8, 0x004D7C58 };
 
     struct Fog
     {
@@ -55,6 +57,9 @@ namespace engine
     };
 
     constexpr uint8_t bCut[] = { 0x8B, 0x4C, 0x24, 0x14, 0x8B, 0x51, 0x4C, 0x8B, 0x45, 0x4C };
+    constexpr uint8_t bSurface[] = { 0x8B, 0x54, 0x24, 0x20, 0x8B, 0x02, 0x8B, 0x08, 0x50 };
+    constexpr uintptr_t nEntityLocal = 0x1C;
+    constexpr uint32_t nWorldEntity = 0x7FE;
     constexpr uintptr_t nShaderSort = 0x58;
     constexpr float fLastOpaqueSort = 8.0f;
     constexpr int32_t nNoWorldModel = 1;
@@ -192,9 +197,13 @@ static std::vector<std::tuple<GLuint, const char*, GLint>> aUniforms;
 
 static SafetyHookMid CutHook{};
 static SafetyHookMid EndHook{};
+static SafetyHookMid SurfaceHook{};
 
 static bool bAO = false;
 static bool bDone = false;
+static bool bMasking = false;
+static bool bDirty = false;
+static constexpr GLuint nModelBit = 0x80;
 static bool bUsable = false;
 static HGLRC hContext{};
 static GLuint nAO = 0;
@@ -366,11 +375,16 @@ static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, f
     glBindTexture(GL_TEXTURE_2D, aTex[1]);
     glUniform4f(nStep, 0.0f, fPxY, fNear, 0.0f);
     glUniform4f(nFog, fMode, fog.fStart, fog.fEnd, fog.fDensity);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_NOTEQUAL, nModelBit, nModelBit);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glStencilMask(0);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_SRC_COLOR);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     Quad();
     glDisable(GL_BLEND);
+    glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
@@ -481,22 +495,66 @@ static void Cut_Hook(SafetyHookContext& ctx)
     }
 }
 
+static void Surface_Hook(SafetyHookContext& ctx)
+{
+    if (!bAO)
+        return;
+
+    const auto bModel = *reinterpret_cast<uint32_t*>(ctx.esp + engine::nEntityLocal) != engine::nWorldEntity;
+    if (bModel == bMasking)
+        return;
+
+    bMasking = bModel;
+    if (bModel)
+    {
+        bDirty = true;
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, nModelBit, nModelBit);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glStencilMask(nModelBit);
+    }
+    else
+    {
+        glDisable(GL_STENCIL_TEST);
+        glStencilMask(0xFF);
+    }
+}
+
 static void End_Hook(SafetyHookContext& ctx)
 {
     const auto nLast = *reinterpret_cast<uintptr_t*>(ctx.esp + 0x14);
     if (!bDone && nLast && Sort(nLast) <= engine::fLastOpaqueSort)
         Apply();
+
+    if (bMasking)
+    {
+        bMasking = false;
+        glDisable(GL_STENCIL_TEST);
+        glStencilMask(0xFF);
+    }
+    if (bDirty)
+    {
+        bDirty = false;
+        glPushAttrib(GL_SCISSOR_BIT | GL_STENCIL_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        glStencilMask(nModelBit);
+        glClearStencil(0);
+        glClear(GL_STENCIL_BUFFER_BIT);
+        glPopAttrib();
+    }
     bDone = false;
     EndShadowFrame();
 }
 
 static void InstallHooks()
 {
-    if (!WaitUntil([]() { return Matches(g.nCut, engine::bCut, sizeof(engine::bCut)) && Matches(g.nEnd, g.bEnd, sizeof(g.bEnd)); }))
+    if (!WaitUntil([]() { return Matches(g.nCut, engine::bCut, sizeof(engine::bCut)) && Matches(g.nEnd, g.bEnd, sizeof(g.bEnd)) &&
+        Matches(g.nSurface, engine::bSurface, sizeof(engine::bSurface)); }))
         return;
 
     CutHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCut), Cut_Hook);
     EndHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nEnd), End_Hook);
+    SurfaceHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSurface), Surface_Hook);
 }
 
 class PostProcess
