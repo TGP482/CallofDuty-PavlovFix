@@ -5,6 +5,7 @@ module;
 #include <cstring>
 #include <vector>
 #include <tuple>
+#include <optional>
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -51,10 +52,29 @@ namespace engine
     };
 
     // tess.indexes is where the surface functions append (0x5070E0 writes 0x01618C40 + numIndexes * 2, UO 0x50C6B0).
-    constexpr Addresses kBase{ 0x01549828, 0x015496EC, 0x015364B0, 0x01535A34, 0x01535920, 0x01549B3C, 0x015497F8, 0x01549AC4, 0x015498E0, 0x017F0C70,
-        0x01535D6C, { 0x004CC6EC, 0x004CCB06 }, { 0x004CC6F3, 0x004CCB0D }, 0x015345A8, 0x01630C40, 0x017F0C60, 0x017F0C84, 0x017F0C88, 0x01618C40, 0x50, 0x18 };
-    constexpr Addresses kUO{ 0x047A7568, 0x047A742C, 0x047A9B10, 0x047A9094, 0x047A8F80, 0x047A787C, 0x047A7538, 0x047A7804, 0x047A7620, 0x04699830,
-        0x047A93CC, { 0x004D783C, 0x004D7C61 }, { 0x004D7843, 0x004D7C68 }, 0x047BDEE8, 0x03899800, 0x04699820, 0x04699844, 0x04699848, 0x037D9800, 0x54, 0x1C };
+    constexpr Addresses kBase
+    {
+        0x01549828, 0x015496EC, 0x015364B0, 0x01535A34,
+        0x01535920,
+        0x01549B3C, 0x015497F8, 0x01549AC4, 0x015498E0, 0x017F0C70,
+        0x01535D6C,
+        { 0x004CC6EC, 0x004CCB06 }, { 0x004CC6F3, 0x004CCB0D }, 0x015345A8,
+        0x01630C40, 0x017F0C60, 0x017F0C84, 0x017F0C88, 0x01618C40,
+        0x50,
+        0x18,
+    };
+
+    constexpr Addresses kUO
+    {
+        0x047A7568, 0x047A742C, 0x047A9B10, 0x047A9094,
+        0x047A8F80,
+        0x047A787C, 0x047A7538, 0x047A7804, 0x047A7620, 0x04699830,
+        0x047A93CC,
+        { 0x004D783C, 0x004D7C61 }, { 0x004D7843, 0x004D7C68 }, 0x047BDEE8,
+        0x03899800, 0x04699820, 0x04699844, 0x04699848, 0x037D9800,
+        0x54,
+        0x1C,
+    };
 
     constexpr uintptr_t nShaderSort = 0x58;
     // Shader owned vertex buffer. Its iterators draw tess.indexes out of it and leave tess.xyz stale.
@@ -359,7 +379,12 @@ static T Get(const char* szName, const char* szAlt = nullptr)
 static GLuint Link(const char* szFragment, const char* szVertexSource = szVertex)
 {
     const auto nProgram = glCreateProgram();
-    for (const auto& [nType, szSource] : { std::pair{ nVertexShader, szVertexSource }, std::pair{ nFragmentShader, szFragment } })
+    const std::pair<GLenum, const char*> aStages[] =
+    {
+        { nVertexShader, szVertexSource },
+        { nFragmentShader, szFragment },
+    };
+    for (const auto& [nType, szSource] : aStages)
     {
         const auto nShader = glCreateShader(nType);
         const char* p = szSource;
@@ -401,10 +426,13 @@ static bool Build()
     glGenBuffers = Get<fnGen>("glGenBuffers", "glGenBuffersARB");
     glBufferData = Get<fnBufferData>("glBufferData", "glBufferDataARB");
 
-    if (!glCreateShader || !glShaderSource || !glCompileShader || !glCreateProgram || !glAttachShader || !glLinkProgram ||
-        !glGetProgramiv || !glUseProgram || !glGetUniformLocation || !glUniform1i || !glUniform2f || !glUniform3f ||
-        !glUniform4f || !glUniform4fv || !glBindBuffer || !glClientActiveTexture || !glGenFramebuffers || !glBindFramebuffer ||
-        !glFramebufferTexture2D || !glCheckFramebufferStatus || !glActiveTexture || !glMultiDrawElementsBaseVertex || !glGenBuffers || !glBufferData)
+    const bool bShaders = glCreateShader && glShaderSource && glCompileShader && glCreateProgram && glAttachShader &&
+        glLinkProgram && glGetProgramiv && glUseProgram && glGetUniformLocation;
+    const bool bUniforms = glUniform1i && glUniform2f && glUniform3f && glUniform4f && glUniform4fv;
+    const bool bTargets = glGenFramebuffers && glBindFramebuffer && glFramebufferTexture2D && glCheckFramebufferStatus;
+    const bool bArrays = glBindBuffer && glClientActiveTexture && glActiveTexture && glMultiDrawElementsBaseVertex &&
+        glGenBuffers && glBufferData;
+    if (!bShaders || !bUniforms || !bTargets || !bArrays)
         return false;
 
     nCaster = Link(szCaster, szCasterVertex);
@@ -466,12 +494,22 @@ static void Cross(const float* a, const float* b, float* r)
 
 static float Luma(const float* p) { return p[0] * 0.299f + p[1] * 0.587f + p[2] * 0.114f; }
 
-// Like Call of Duty 2, a shadow takes away the direct sun only; ambient and the sky's diffuse share stay lit.
-static void Light(uintptr_t nWorld, float& fDirect, float& fRest)
+struct SunLight
 {
-    fDirect = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDirect)), 0.0f);
-    fRest = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nAmbient)), 0.0f) +
-        (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDiffuse)), 0.0f);
+    float fDirect;
+    float fRest;
+};
+
+// Like Call of Duty 2, a shadow takes away the direct sun only; ambient and the sky's diffuse share stay lit.
+static SunLight ReadSunLight(uintptr_t nWorld)
+{
+    const auto fAmbient = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nAmbient)), 0.0f);
+    const auto fDiffuse = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDiffuse)), 0.0f);
+
+    SunLight light{};
+    light.fDirect = (std::max)(Luma(reinterpret_cast<const float*>(nWorld + engine::nSunDirect)), 0.0f);
+    light.fRest = fAmbient + fDiffuse;
+    return light;
 }
 
 static bool MakeCookies()
@@ -483,11 +521,14 @@ static bool MakeCookies()
     for (const auto nTexture : { aCookieTex[0], aCookieTex[1], nCookieDepth })
     {
         const auto bDepth = nTexture == nCookieDepth;
+        const GLint nInternal = bDepth ? nDepth24 : nRGBA8;
+        const GLenum nFormat = bDepth ? GL_DEPTH_COMPONENT : GL_RGBA;
+        const GLenum nType = bDepth ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE;
+        const GLint nFilter = bDepth ? GL_NEAREST : GL_LINEAR;
         glBindTexture(GL_TEXTURE_2D, nTexture);
-        glTexImage2D(GL_TEXTURE_2D, 0, bDepth ? nDepth24 : nRGBA8, nAtlasW, nAtlasH, 0, bDepth ? GL_DEPTH_COMPONENT : GL_RGBA,
-            bDepth ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, bDepth ? GL_NEAREST : GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bDepth ? GL_NEAREST : GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, nInternal, nAtlasW, nAtlasH, 0, nFormat, nType, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, nFilter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, nClampToEdge);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, nClampToEdge);
     }
@@ -514,83 +555,141 @@ static bool bPicked = false;
 static float fCutoff = 0.0001f;
 static ULONGLONG nLastTick = 0;
 
-static void Pick()
+struct Rank
 {
-    bPicked = true;
-    nPicks = 0;
+    uintptr_t nEntity;
+    float fPriority;
+    float aBox[6];
+};
 
-    // Sun too faint to move a pixel one 8 bit step, so nothing is copied or drawn.
+static std::vector<Rank> aRank;
+
+// Sun too faint to move a pixel one 8 bit step, so nothing is copied or drawn.
+static bool SunCastsShadows()
+{
     const auto nWorld = *reinterpret_cast<const uintptr_t*>(g.nWorld);
-    const auto* pSun = reinterpret_cast<const float*>(g.nSunDir);
-    float fDirect = 0.0f, fRest = 0.0f;
-    if (nWorld)
-        Light(nWorld, fDirect, fRest);
-    if (!nWorld || Dot(pSun, pSun) < 1e-8f || fDirect * 510.0f <= fDirect + fRest)
-        return;
+    if (!nWorld)
+        return false;
 
-    struct Rank { uintptr_t nEntity; float fPriority; float aBox[6]; };
-    static std::vector<Rank> aRank;
+    const auto* pSun = reinterpret_cast<const float*>(g.nSunDir);
+    const auto light = ReadSunLight(nWorld);
+    const bool bNoSun = Dot(pSun, pSun) < 1e-8f;
+    const bool bTooFaint = light.fDirect * 510.0f <= light.fDirect + light.fRest;
+    return !bNoSun && !bTooFaint;
+}
+
+// The engine's own cull box, which holds the model in any pose.
+static std::optional<Rank> RankEntity(uintptr_t e, const float* pEye)
+{
+    const auto nModel = *reinterpret_cast<const uintptr_t*>(e + engine::nEntityModel);
+    const bool bXModel = *reinterpret_cast<const int32_t*>(e) == engine::nXModel;
+    const bool bCulled = *reinterpret_cast<const int32_t*>(e + engine::nEntityCull) == engine::nCulled;
+    const bool bNoShadow = (*reinterpret_cast<const uint32_t*>(e + engine::nRenderFx) & engine::nNoShadowFx) != 0;
+    if (!bXModel || bCulled || bNoShadow || !nModel)
+        return std::nullopt;
+
+    const auto nInfo = *reinterpret_cast<const uintptr_t*>(nModel + g.nModelInfo);
+    const auto nBounds = nInfo ? *reinterpret_cast<const uintptr_t*>(nInfo + engine::nInfoBounds) : 0;
+    if (!nBounds)
+        return std::nullopt;
+
+    const auto* A = reinterpret_cast<const float*>(e + engine::nEntityAxis);
+    const auto* o = reinterpret_cast<const float*>(e + engine::nEntityOrigin);
+    const auto* pMin = reinterpret_cast<const float*>(nBounds + engine::nBoundsMin);
+    const auto* pMax = reinterpret_cast<const float*>(nBounds + engine::nBoundsMax);
+    const auto fScale = std::sqrt((std::max)({ Dot(A, A), Dot(A + 3, A + 3), Dot(A + 6, A + 6) }));
+    const auto fSize = (std::max)({ pMax[0] - pMin[0], pMax[1] - pMin[1], pMax[2] - pMin[2] }) * fScale;
+    if (!(fSize > 0.0f))
+        return std::nullopt;
+
+    Rank r{ e };
+    float d[3];
+    for (int32_t a = 0; a < 3; ++a)
+    {
+        r.aBox[a] = o[a] + pMin[a] * fScale;
+        r.aBox[3 + a] = o[a] + pMax[a] * fScale;
+        d[a] = (r.aBox[a] + r.aBox[3 + a]) * 0.5f - pEye[a];
+    }
+    r.fPriority = std::sqrt(Dot(d, d)) / fSize;
+    return r;
+}
+
+static void RankCasters()
+{
     aRank.clear();
 
     const auto nFirst = *reinterpret_cast<const uintptr_t*>(g.nEntities);
-    const auto nCount = (std::min)(*reinterpret_cast<const int32_t*>(g.nEntities - engine::nEntityCount), static_cast<int32_t>(engine::nMaxEntities));
+    const auto nListed = *reinterpret_cast<const int32_t*>(g.nEntities - engine::nEntityCount);
+    const auto nCount = (std::min)(nListed, static_cast<int32_t>(engine::nMaxEntities));
     const auto* pEye = reinterpret_cast<const float*>(g.nView);
     for (int32_t i = 0; nFirst && i < nCount; ++i)
     {
-        const auto e = nFirst + i * engine::nEntitySize;
-        const auto nModel = *reinterpret_cast<const uintptr_t*>(e + engine::nEntityModel);
-        if (*reinterpret_cast<const int32_t*>(e) != engine::nXModel || *reinterpret_cast<const int32_t*>(e + engine::nEntityCull) == engine::nCulled ||
-            (*reinterpret_cast<const uint32_t*>(e + engine::nRenderFx) & engine::nNoShadowFx) || !nModel)
-            continue;
-        const auto nInfo = *reinterpret_cast<const uintptr_t*>(nModel + g.nModelInfo);
-        const auto nBounds = nInfo ? *reinterpret_cast<const uintptr_t*>(nInfo + engine::nInfoBounds) : 0;
-        if (!nBounds)
-            continue;
-
-        const auto* A = reinterpret_cast<const float*>(e + engine::nEntityAxis);
-        const auto* o = reinterpret_cast<const float*>(e + engine::nEntityOrigin);
-        const auto* pMin = reinterpret_cast<const float*>(nBounds + engine::nBoundsMin);
-        const auto* pMax = reinterpret_cast<const float*>(nBounds + engine::nBoundsMax);
-        const auto fScale = std::sqrt((std::max)({ Dot(A, A), Dot(A + 3, A + 3), Dot(A + 6, A + 6) }));
-        const auto fSize = (std::max)({ pMax[0] - pMin[0], pMax[1] - pMin[1], pMax[2] - pMin[2] }) * fScale;
-        if (!(fSize > 0.0f))
-            continue;
-
-        // The engine's own cull box, which holds the model in any pose.
-        Rank r{ e };
-        float d[3];
-        for (int32_t a = 0; a < 3; ++a)
-        {
-            r.aBox[a] = o[a] + pMin[a] * fScale;
-            r.aBox[3 + a] = o[a] + pMax[a] * fScale;
-            d[a] = (r.aBox[a] + r.aBox[3 + a]) * 0.5f - pEye[a];
-        }
-        r.fPriority = std::sqrt(Dot(d, d)) / fSize;
-        aRank.push_back(r);
+        if (const auto rank = RankEntity(nFirst + i * engine::nEntitySize, pEye))
+            aRank.push_back(*rank);
     }
 
     std::sort(aRank.begin(), aRank.end(), [](const Rank& a, const Rank& b) { return a.fPriority < b.fPriority; });
     if (aRank.size() > static_cast<size_t>(nMaxCookies))
         aRank.resize(nMaxCookies);
+}
 
-    const auto nNow = GetTickCount64();
-    const auto fStep = nLastTick ? static_cast<float>(nNow - nLastTick) * 0.001f : 0.0f;
-    nLastTick = nNow;
+// Which way the cutoff moves when the first caster past it sits at this rank.
+static int32_t TrendAt(size_t nIndex)
+{
+    if (nIndex > nWantCookies + nWantMargin)
+        return -1;
+    if (nIndex < nWantCookies - nWantMargin)
+        return 1;
+    return 0;
+}
 
+static float Fade(float fPriority)
+{
+    if (fPriority <= fCutoff * (1.0f - fFadeRange))
+        return 1.0f;
+    return (fCutoff - fPriority) / (fCutoff * fFadeRange);
+}
+
+static void LatchPicks(float fStep)
+{
     auto nTrend = aRank.size() == static_cast<size_t>(nMaxCookies) ? -1 : 0;
     for (size_t i = 0; i < aRank.size(); ++i)
     {
         const auto& r = aRank[i];
         if (r.fPriority > fCutoff)
         {
-            nTrend = i > nWantCookies + nWantMargin ? -1 : i < nWantCookies - nWantMargin ? 1 : 0;
+            nTrend = TrendAt(i);
             break;
         }
         aPicks[nPicks] = r.nEntity;
         std::copy(r.aBox, r.aBox + 6, aBoxes[nPicks]);
-        aFades[nPicks++] = r.fPriority <= fCutoff * (1.0f - fFadeRange) ? 1.0f : (fCutoff - r.fPriority) / (fCutoff * fFadeRange);
+        aFades[nPicks] = Fade(r.fPriority);
+        ++nPicks;
     }
-    fCutoff = (std::max)(fCutoff + (nTrend > 0 ? fStep * fGrowRate : nTrend < 0 ? -fStep * fShrinkRate : 0.0f), 0.0001f);
+
+    auto fChange = 0.0f;
+    if (nTrend > 0)
+        fChange = fStep * fGrowRate;
+    else if (nTrend < 0)
+        fChange = -fStep * fShrinkRate;
+    fCutoff = (std::max)(fCutoff + fChange, 0.0001f);
+}
+
+static void Pick()
+{
+    bPicked = true;
+    nPicks = 0;
+
+    if (!SunCastsShadows())
+        return;
+
+    RankCasters();
+
+    const auto nNow = GetTickCount64();
+    const auto fStep = nLastTick ? static_cast<float>(nNow - nLastTick) * 0.001f : 0.0f;
+    nLastTick = nNow;
+
+    LatchPicks(fStep);
 }
 
 static bool Picked(uintptr_t nEntity)
@@ -649,153 +748,211 @@ static void Stage(const Caster& c, size_t nRunStart)
         ++r.nCount;
         aRunCounts.push_back(nTriangles * 3);
         aRunOffsets.push_back(reinterpret_cast<const void*>(nIndexAt * sizeof(uint16_t)));
-        aRunBases.push_back(static_cast<GLint>((nAt * sizeof(float) - r.nOffset) / (b.nStride * sizeof(float))) - b.nBase);
+        const auto nFirstVertex = (nAt * sizeof(float) - r.nOffset) / (b.nStride * sizeof(float));
+        aRunBases.push_back(static_cast<GLint>(nFirstVertex) - b.nBase);
     }
 }
 
-// Fits a sun facing box to each picked caster and renders its silhouette, then multiplies every receiver behind one
-// by the blurred cookie. Depth is bound on unit 1.
-export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY, int32_t nW, int32_t nH,
-    float fPxX, float fPxY, float fAx, float fAy, float fBx, float fBy)
+// The sun's frame: F is the way the light travels, R and U span the cookie.
+struct SunFrame
 {
-    if (hContext != wglGetCurrentContext())
-    {
-        hContext = wglGetCurrentContext();
-        bReady = hContext && Build();
-    }
+    float F[3];
+    float R[3];
+    float U[3];
+};
 
-    const auto* pSun = reinterpret_cast<const float*>(g.nSunDir);
-    const auto fSunLength = std::sqrt(Dot(pSun, pSun));
-    const auto nWorld = *reinterpret_cast<const uintptr_t*>(g.nWorld);
-    if (!bReady || !nWorld || fSunLength < 1e-4f)
-        return;
+static SunFrame MakeSunFrame(const float* pSun, float fSunLength)
+{
+    SunFrame s{};
+    for (int32_t a = 0; a < 3; ++a)
+        s.F[a] = -pSun[a] / fSunLength;
 
-    float fDirect, fRest;
-    Light(nWorld, fDirect, fRest);
-
-    const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
-    const auto fFogMode = !fog.nEnabled ? 0.0f : fog.nMode == GL_LINEAR ? 1.0f : fog.nMode == GL_EXP ? 2.0f : 3.0f;
-
-    // F is the way the light travels, R and U span the cookie.
-    const float F[3] = { -pSun[0] / fSunLength, -pSun[1] / fSunLength, -pSun[2] / fSunLength };
     const float aUp[3] = { 0.0f, 0.0f, 1.0f };
     const float aSide[3] = { 1.0f, 0.0f, 0.0f };
-    float R[3], U[3];
-    Cross(F[0] * F[0] + F[1] * F[1] < 0.1f ? aSide : aUp, F, R);
-    Cross(F, R, U);
+    const bool bSteep = s.F[0] * s.F[0] + s.F[1] * s.F[1] < 0.1f;
+    Cross(bSteep ? aSide : aUp, s.F, s.R);
+    Cross(s.F, s.R, s.U);
+    return s;
+}
 
-    static float aRows[nMaxCookies * 12];
-    static float aTiles[nMaxCookies * 4];
-    static float aClip[nMaxCookies * 16];
-    static size_t aRunFirst[nMaxCookies + 1];
+// A caster's world box measured along R, U and F.
+struct Extent
+{
+    float aLow[3];
+    float aHigh[3];
+};
+
+// Like Call of Duty 2, the box along the sun is fitted to the caster's world box corners.
+static Extent FitExtent(const float* B, const SunFrame& s)
+{
+    Extent e{ { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } };
+    for (int32_t nCorner = 0; nCorner < 8; ++nCorner)
+    {
+        const float w[3] = { B[(nCorner & 1) ? 3 : 0], B[(nCorner & 2) ? 4 : 1], B[(nCorner & 4) ? 5 : 2] };
+        const float l[3] = { Dot(w, s.R), Dot(w, s.U), Dot(w, s.F) };
+        for (int32_t a = 0; a < 3; ++a)
+        {
+            e.aLow[a] = l[a] < e.aLow[a] ? l[a] : e.aLow[a];
+            e.aHigh[a] = l[a] > e.aHigh[a] ? l[a] : e.aHigh[a];
+        }
+    }
+    return e;
+}
+
+// Per cookie: three receiver rows, the caster clip matrix, the tile origin and strength, and its first run.
+static float aRows[nMaxCookies * 12];
+static float aClip[nMaxCookies * 16];
+static float aTiles[nMaxCookies * 4];
+static size_t aRunFirst[nMaxCookies + 1];
+
+// Silhouette fills 15/16 of the tile so the blur has room. Depth is stored as 0.5 plus the distance past the
+// box middle over the cookie length, so the cleared 0.5 reads as the middle like Call of Duty 2.
+static void StoreCookie(int32_t nIndex, const Extent& e, const SunFrame& s, float fFade)
+{
+    const auto fScaleX = 1.875f / (std::max)(e.aHigh[0] - e.aLow[0], 1e-3f);
+    const auto fScaleY = 1.875f / (std::max)(e.aHigh[1] - e.aLow[1], 1e-3f);
+    const auto fCenterX = (e.aLow[0] + e.aHigh[0]) * 0.5f;
+    const auto fCenterY = (e.aLow[1] + e.aHigh[1]) * 0.5f;
+    const auto fMid = (e.aLow[2] + e.aHigh[2]) * 0.5f;
+    const auto fHalf = (e.aHigh[2] - e.aLow[2]) * 0.5f + 1.0f;
+    const auto* R = s.R;
+    const auto* U = s.U;
+    const auto* F = s.F;
+
+    auto* m = aRows + nIndex * 12;
+    for (int32_t a = 0; a < 3; ++a)
+    {
+        m[a] = R[a] * fScaleX * 0.5f;
+        m[4 + a] = U[a] * fScaleY * 0.5f;
+        m[8 + a] = F[a] / fCookieLength;
+    }
+    m[3] = 0.5f - fCenterX * fScaleX * 0.5f;
+    m[7] = 0.5f - fCenterY * fScaleY * 0.5f;
+    m[11] = 0.5f - fMid / fCookieLength;
+
+    const float C[16] = {
+        R[0] * fScaleX, R[1] * fScaleX, R[2] * fScaleX, -fCenterX * fScaleX,
+        U[0] * fScaleY, U[1] * fScaleY, U[2] * fScaleY, -fCenterY * fScaleY,
+        F[0] / fHalf, F[1] / fHalf, F[2] / fHalf, -fMid / fHalf,
+        F[0] / fCookieLength, F[1] / fCookieLength, F[2] / fCookieLength, 0.5f - fMid / fCookieLength };
+    std::copy(C, C + 16, aClip + nIndex * 16);
+
+    const auto nTileX = nIndex % nCookieColumns;
+    const auto nTileY = nIndex / nCookieColumns;
+    auto* t = aTiles + nIndex * 4;
+    t[0] = static_cast<float>(nTileX * nCookie + 1) / nAtlasW;
+    t[1] = static_cast<float>(nTileY * nCookie + 1) / nAtlasH;
+    t[2] = fFade;
+    t[3] = 0.0f;
+}
+
+static const Caster* FindCaster(uintptr_t nEntity)
+{
+    for (size_t i = 0; i < nCasters; ++i)
+        if (aCasters[i].nEntity == nEntity && !aCasters[i].aBatches.empty())
+            return &aCasters[i];
+    return nullptr;
+}
+
+static void ResetUpload()
+{
     aUpload.clear();
     aUploadIndexes.clear();
     aRuns.clear();
     aRunCounts.clear();
     aRunOffsets.clear();
     aRunBases.clear();
+}
+
+// Stages every picked caster that copied triangles this frame and returns how many cookies there are.
+static int32_t FitCookies(const SunFrame& s)
+{
+    ResetUpload();
 
     int32_t nCookies = 0;
     for (int32_t k = 0; k < nPicks; ++k)
     {
-        const Caster* p = nullptr;
-        for (size_t i = 0; i < nCasters && !p; ++i)
-            if (aCasters[i].nEntity == aPicks[k] && !aCasters[i].aBatches.empty())
-                p = &aCasters[i];
-        if (!p)
+        const auto* pCaster = FindCaster(aPicks[k]);
+        if (!pCaster)
             continue;
 
-        // Like Call of Duty 2, the box along the sun is fitted to the caster's world box corners.
-        float aLow[3] = { 1e30f, 1e30f, 1e30f }, aHigh[3] = { -1e30f, -1e30f, -1e30f };
-        {
-            const auto* B = aBoxes[k];
-            for (int32_t nCorner = 0; nCorner < 8; ++nCorner)
-            {
-                const float w[3] = { B[(nCorner & 1) ? 3 : 0], B[(nCorner & 2) ? 4 : 1], B[(nCorner & 4) ? 5 : 2] };
-                const float l[3] = { Dot(w, R), Dot(w, U), Dot(w, F) };
-                for (int32_t a = 0; a < 3; ++a)
-                {
-                    aLow[a] = l[a] < aLow[a] ? l[a] : aLow[a];
-                    aHigh[a] = l[a] > aHigh[a] ? l[a] : aHigh[a];
-                }
-            }
-        }
+        const auto extent = FitExtent(aBoxes[k], s);
         aRunFirst[nCookies] = aRuns.size();
-        Stage(*p, aRuns.size());
-
-        // Silhouette fills 15/16 of the tile so the blur has room. Depth is stored as 0.5 plus the distance past the
-        // box middle over the cookie length, so the cleared 0.5 reads as the middle like Call of Duty 2.
-        const auto fScaleX = 1.875f / (std::max)(aHigh[0] - aLow[0], 1e-3f);
-        const auto fScaleY = 1.875f / (std::max)(aHigh[1] - aLow[1], 1e-3f);
-        const auto fCenterX = (aLow[0] + aHigh[0]) * 0.5f;
-        const auto fCenterY = (aLow[1] + aHigh[1]) * 0.5f;
-        const auto fMid = (aLow[2] + aHigh[2]) * 0.5f;
-        const auto fHalf = (aHigh[2] - aLow[2]) * 0.5f + 1.0f;
-
-        auto* m = aRows + nCookies * 12;
-        for (int32_t a = 0; a < 3; ++a)
-        {
-            m[a] = R[a] * fScaleX * 0.5f;
-            m[4 + a] = U[a] * fScaleY * 0.5f;
-            m[8 + a] = F[a] / fCookieLength;
-        }
-        m[3] = 0.5f - fCenterX * fScaleX * 0.5f;
-        m[7] = 0.5f - fCenterY * fScaleY * 0.5f;
-        m[11] = 0.5f - fMid / fCookieLength;
-
-        const float C[16] = {
-            R[0] * fScaleX, R[1] * fScaleX, R[2] * fScaleX, -fCenterX * fScaleX,
-            U[0] * fScaleY, U[1] * fScaleY, U[2] * fScaleY, -fCenterY * fScaleY,
-            F[0] / fHalf, F[1] / fHalf, F[2] / fHalf, -fMid / fHalf,
-            F[0] / fCookieLength, F[1] / fCookieLength, F[2] / fCookieLength, 0.5f - fMid / fCookieLength };
-        std::copy(C, C + 16, aClip + nCookies * 16);
-
-        const auto nTileX = nCookies % nCookieColumns, nTileY = nCookies / nCookieColumns;
-        auto* t = aTiles + nCookies * 4;
-        t[0] = static_cast<float>(nTileX * nCookie + 1) / nAtlasW;
-        t[1] = static_cast<float>(nTileY * nCookie + 1) / nAtlasH;
-        t[2] = aFades[k];
-        t[3] = 0.0f;
-
+        Stage(*pCaster, aRuns.size());
+        StoreCookie(nCookies, extent, s, aFades[k]);
         ++nCookies;
     }
     aRunFirst[nCookies] = aRuns.size();
+    return nCookies;
+}
 
-    const auto nTexW = nX + nW, nTexH = nY + nH;
-    if (nCookies && !bCookies)
+// Cookie atlas once, and a caster mask matching the render target.
+static bool EnsureTargets(int32_t nTexW, int32_t nTexH)
+{
+    if (!bCookies)
         bCookies = MakeCookies();
-    if (nCookies && bCookies && (nMaskW != nTexW || nMaskH != nTexH))
+    if (!bCookies || (nMaskW == nTexW && nMaskH == nTexH))
+        return bCookies;
+
+    if (!nMaskTex)
     {
-        if (!nMaskTex)
-        {
-            glGenTextures(1, &nMaskTex);
-            glGenFramebuffers(1, &nMaskFrame);
-        }
-        glBindTexture(GL_TEXTURE_2D, nMaskTex);
-        glTexImage2D(GL_TEXTURE_2D, 0, nRGBA8, nTexW, nTexH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glBindFramebuffer(nFramebuffer, nMaskFrame);
-        glFramebufferTexture2D(nFramebuffer, nColorAttachment0, GL_TEXTURE_2D, nMaskTex, 0);
-        nMaskW = nTexW;
-        nMaskH = nTexH;
-        bCookies = glCheckFramebufferStatus(nFramebuffer) == nComplete;
+        glGenTextures(1, &nMaskTex);
+        glGenFramebuffers(1, &nMaskFrame);
     }
-    if (!nCookies || !bCookies)
-        return;
+    glBindTexture(GL_TEXTURE_2D, nMaskTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, nRGBA8, nTexW, nTexH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindFramebuffer(nFramebuffer, nMaskFrame);
+    glFramebufferTexture2D(nFramebuffer, nColorAttachment0, GL_TEXTURE_2D, nMaskTex, 0);
+    nMaskW = nTexW;
+    nMaskH = nTexH;
+    bCookies = glCheckFramebufferStatus(nFramebuffer) == nComplete;
+    return bCookies;
+}
 
-    const auto Draw = [&](int32_t i, auto&& Matrix)
+template<class F>
+static void DrawRuns(int32_t nIndex, F&& SetMatrix)
+{
+    for (auto n = aRunFirst[nIndex]; n < aRunFirst[nIndex + 1]; ++n)
     {
-        for (auto n = aRunFirst[i]; n < aRunFirst[i + 1]; ++n)
-        {
-            const auto& r = aRuns[n];
-            Matrix(r.W);
-            glVertexPointer(3, GL_FLOAT, r.nStride * static_cast<GLsizei>(sizeof(float)), reinterpret_cast<const void*>(r.nOffset));
-            glMultiDrawElementsBaseVertex(GL_TRIANGLES, aRunCounts.data() + r.nFirst, GL_UNSIGNED_SHORT, aRunOffsets.data() + r.nFirst,
-                r.nCount, aRunBases.data() + r.nFirst);
-        }
-    };
+        const auto& r = aRuns[n];
+        const auto nStride = r.nStride * static_cast<GLsizei>(sizeof(float));
+        SetMatrix(r.W);
+        glVertexPointer(3, GL_FLOAT, nStride, reinterpret_cast<const void*>(r.nOffset));
+        glMultiDrawElementsBaseVertex(GL_TRIANGLES, aRunCounts.data() + r.nFirst, GL_UNSIGNED_SHORT,
+            aRunOffsets.data() + r.nFirst, r.nCount, aRunBases.data() + r.nFirst);
+    }
+}
 
+// Cookie rows times the surface matrix.
+static void CookieTimesSurface(const float* C, const float* W, float* K)
+{
+    for (int32_t r = 0; r < 4; ++r)
+    {
+        for (int32_t j = 0; j < 4; ++j)
+        {
+            const auto fOrigin = j == 3 ? C[r * 4 + 3] : 0.0f;
+            K[r * 4 + j] = C[r * 4] * W[j] + C[r * 4 + 1] * W[4 + j] + C[r * 4 + 2] * W[8 + j] + fOrigin;
+        }
+    }
+}
+
+// View times the surface matrix, column major.
+static void ViewTimesSurface(const float* V, const float* W, float* M)
+{
+    for (int32_t j = 0; j < 4; ++j)
+    {
+        for (int32_t r = 0; r < 4; ++r)
+        {
+            const auto fOrigin = j == 3 ? V[12 + r] : 0.0f;
+            M[j * 4 + r] = V[r] * W[j] + V[4 + r] * W[4 + j] + V[8 + r] * W[8 + j] + fOrigin;
+        }
+    }
+}
+
+static void BeginCookies()
+{
     glViewport(0, 0, nAtlasW, nAtlasH);
     glClearColor(0.5f, 0.5f, 0.5f, 0.0f);
     glClearDepth(1.0);
@@ -808,13 +965,22 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glUseProgram(nCaster);
+}
+
+// Uploads the staged surfaces and leaves only the vertex array enabled.
+static void BeginCasterArrays()
+{
+    const GLenum aUnused[] =
+    {
+        GL_COLOR_ARRAY, GL_NORMAL_ARRAY, GL_INDEX_ARRAY, GL_EDGE_FLAG_ARRAY, nSecondaryArray, nFogCoordArray,
+    };
 
     glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
     glBindBuffer(nArrayBuffer, aBuffers[0]);
     glBufferData(nArrayBuffer, aUpload.size() * sizeof(float), aUpload.data(), nStreamDraw);
     glBindBuffer(nElementBuffer, aBuffers[1]);
     glBufferData(nElementBuffer, aUploadIndexes.size() * sizeof(uint16_t), aUploadIndexes.data(), nStreamDraw);
-    for (const GLenum nArray : { GLenum(GL_COLOR_ARRAY), GLenum(GL_NORMAL_ARRAY), GLenum(GL_INDEX_ARRAY), GLenum(GL_EDGE_FLAG_ARRAY), nSecondaryArray, nFogCoordArray })
+    for (const auto nArray : aUnused)
         glDisableClientState(nArray);
     for (GLint i = 0; i < (std::min)(nTexCoordUnits, 8); ++i)
     {
@@ -823,25 +989,35 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     }
     glClientActiveTexture(nTexture0);
     glEnableClientState(GL_VERTEX_ARRAY);
+}
 
-    // Cookie rows times the surface matrix.
+static void EndCasterArrays()
+{
+    glBindBuffer(nArrayBuffer, 0);
+    glBindBuffer(nElementBuffer, 0);
+    glPopClientAttrib();
+}
+
+static void RenderCookies(int32_t nCookies)
+{
     const auto nClip = Uniform(nCaster, "r");
     for (int32_t i = 0; i < nCookies; ++i)
     {
         glViewport((i % nCookieColumns) * nCookie + 1, (i / nCookieColumns) * nCookie + 1, nCookie - 2, nCookie - 2);
         const auto* C = aClip + i * 16;
-        Draw(i, [&](const float* W)
+        DrawRuns(i, [&](const float* W)
         {
             float K[16];
-            for (int32_t r = 0; r < 4; ++r)
-                for (int32_t j = 0; j < 4; ++j)
-                    K[r * 4 + j] = C[r * 4] * W[j] + C[r * 4 + 1] * W[4 + j] + C[r * 4 + 2] * W[8 + j] + (j == 3 ? C[r * 4 + 3] : 0.0f);
+            CookieTimesSurface(C, W, K);
             glUniform4fv(nClip, 4, K);
         });
     }
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
+}
 
+static void BlurCookies(int32_t nCookies)
+{
     glViewport(0, 0, nAtlasW, (nCookies + nCookieColumns - 1) / nCookieColumns * nCookie);
     glUseProgram(nCookieBlur);
     const auto nShift = Uniform(nCookieBlur, "s");
@@ -855,33 +1031,52 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
             Quad();
         }
     }
+}
 
+// The render target and the projection the scene was drawn with.
+struct ScreenView
+{
+    GLint nDraw;
+    const float* pProj;
+    int32_t nX;
+    int32_t nY;
+    int32_t nW;
+    int32_t nH;
+    float fPxX;
+    float fPxY;
+    float fAx;
+    float fAy;
+    float fBx;
+    float fBy;
+};
+
+// Numbers each caster where its own surface is the visible one, so it never shadows itself.
+static void DrawCasterMask(int32_t nCookies, const ScreenView& v)
+{
     glBindFramebuffer(nFramebuffer, nMaskFrame);
-    glViewport(nX, nY, nW, nH);
+    glViewport(v.nX, v.nY, v.nW, v.nH);
     glDepthRange(0.0, 1.0);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(nMask);
-    glUniform2f(Uniform(nMask, "px"), fPxX, fPxY);
-    glUniform2f(Uniform(nMask, "z"), pProj[10], pProj[14]);
+    glUniform2f(Uniform(nMask, "px"), v.fPxX, v.fPxY);
+    glUniform2f(Uniform(nMask, "z"), v.pProj[10], v.pProj[14]);
     glMatrixMode(GL_PROJECTION);
     glPushMatrix();
-    glLoadMatrixf(pProj);
+    glLoadMatrixf(v.pProj);
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
-    // View times the surface matrix, column major.
+
     const auto* V = reinterpret_cast<const float*>(g.nViewMatrix);
     const auto nMaskId = Uniform(nMask, "c");
     for (int32_t i = 0; i < nCookies; ++i)
     {
         const auto f = static_cast<float>(i + 1) / 255.0f;
         glUniform4f(nMaskId, f, f, f, f);
-        Draw(i, [&](const float* W)
+        DrawRuns(i, [&](const float* W)
         {
             float M[16];
-            for (int32_t j = 0; j < 4; ++j)
-                for (int32_t r = 0; r < 4; ++r)
-                    M[j * 4 + r] = V[r] * W[j] + V[4 + r] * W[4 + j] + V[8 + r] * W[8 + j] + (j == 3 ? V[12 + r] : 0.0f);
+            ViewTimesSurface(V, W, M);
             glLoadMatrixf(M);
         });
     }
@@ -889,33 +1084,50 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
-    glBindBuffer(nArrayBuffer, 0);
-    glBindBuffer(nElementBuffer, 0);
-    glPopClientAttrib();
+}
+
+static float FogMode(const engine::Fog& fog)
+{
+    if (!fog.nEnabled)
+        return 0.0f;
+    if (fog.nMode == GL_LINEAR)
+        return 1.0f;
+    if (fog.nMode == GL_EXP)
+        return 2.0f;
+    return 3.0f;
+}
+
+// Darkens the scene behind every cookie. The mask goes on unit 2 and the engine's binding is put back after.
+static void DrawReceivers(int32_t nCookies, const ScreenView& v, const float* pSunDir, const SunLight& light)
+{
+    const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
+    const auto* pOrigin = reinterpret_cast<const float*>(g.nView);
+    const auto* pProj = v.pProj;
+    const auto fTileX = static_cast<float>(nCookie - 2) / nAtlasW;
+    const auto fTileY = static_cast<float>(nCookie - 2) / nAtlasH;
 
     glActiveTexture(nTexture0 + 2);
     glBindTexture(GL_TEXTURE_2D, nMaskTex);
     glActiveTexture(nTexture0);
 
-    const auto* pOrigin = reinterpret_cast<const float*>(g.nView);
-    glViewport(nX, nY, nW, nH);
-    glBindFramebuffer(nFramebuffer, nDraw);
+    glViewport(v.nX, v.nY, v.nW, v.nH);
+    glBindFramebuffer(nFramebuffer, v.nDraw);
     glBindTexture(GL_TEXTURE_2D, aCookieTex[0]);
     glUseProgram(nReceiver);
-    glUniform2f(Uniform(nReceiver, "px"), fPxX, fPxY);
-    glUniform4f(Uniform(nReceiver, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
+    glUniform2f(Uniform(nReceiver, "px"), v.fPxX, v.fPxY);
+    glUniform4f(Uniform(nReceiver, "k"), v.fAx / pProj[0], v.fAy / pProj[5], v.fBx / pProj[0], v.fBy / pProj[5]);
     glUniform2f(Uniform(nReceiver, "z"), pProj[10], pProj[14]);
     glUniform3f(Uniform(nReceiver, "o"), pOrigin[0], pOrigin[1], pOrigin[2]);
     glUniform3f(Uniform(nReceiver, "f"), pOrigin[3], pOrigin[4], pOrigin[5]);
     glUniform3f(Uniform(nReceiver, "l"), pOrigin[6], pOrigin[7], pOrigin[8]);
     glUniform3f(Uniform(nReceiver, "h"), pOrigin[9], pOrigin[10], pOrigin[11]);
-    glUniform2f(Uniform(nReceiver, "ts"), static_cast<float>(nCookie - 2) / nAtlasW, static_cast<float>(nCookie - 2) / nAtlasH);
+    glUniform2f(Uniform(nReceiver, "ts"), fTileX, fTileY);
     glUniform1i(Uniform(nReceiver, "n"), nCookies);
     glUniform4fv(Uniform(nReceiver, "m"), nCookies * 3, aRows);
     glUniform4fv(Uniform(nReceiver, "t"), nCookies, aTiles);
-    glUniform4f(Uniform(nReceiver, "fg"), fFogMode, fog.fStart, fog.fEnd, fog.fDensity);
-    glUniform3f(Uniform(nReceiver, "sl"), pSun[0] / fSunLength, pSun[1] / fSunLength, pSun[2] / fSunLength);
-    glUniform2f(Uniform(nReceiver, "sh"), fDirect, fRest);
+    glUniform4f(Uniform(nReceiver, "fg"), FogMode(fog), fog.fStart, fog.fEnd, fog.fDensity);
+    glUniform3f(Uniform(nReceiver, "sl"), pSunDir[0], pSunDir[1], pSunDir[2]);
+    glUniform2f(Uniform(nReceiver, "sh"), light.fDirect, light.fRest);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -926,6 +1138,47 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     glActiveTexture(nTexture0 + 2);
     glBindTexture(GL_TEXTURE_2D, reinterpret_cast<const GLuint*>(g.nTextureCache)[2]);
     glActiveTexture(nTexture0);
+}
+
+// vid_restart makes a new context, so everything is built again in it.
+static void EnsureContext()
+{
+    if (hContext == wglGetCurrentContext())
+        return;
+
+    hContext = wglGetCurrentContext();
+    bReady = hContext && Build();
+}
+
+// Fits a sun facing box to each picked caster and renders its silhouette, then multiplies every receiver behind one
+// by the blurred cookie. Depth is bound on unit 1.
+export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY, int32_t nW, int32_t nH,
+    float fPxX, float fPxY, float fAx, float fAy, float fBx, float fBy)
+{
+    EnsureContext();
+
+    const auto* pSun = reinterpret_cast<const float*>(g.nSunDir);
+    const auto fSunLength = std::sqrt(Dot(pSun, pSun));
+    const auto nWorld = *reinterpret_cast<const uintptr_t*>(g.nWorld);
+    if (!bReady || !nWorld || fSunLength < 1e-4f)
+        return;
+
+    const auto light = ReadSunLight(nWorld);
+    const auto frame = MakeSunFrame(pSun, fSunLength);
+    const auto nCookies = FitCookies(frame);
+    if (!nCookies || !EnsureTargets(nX + nW, nY + nH))
+        return;
+
+    const ScreenView view{ nDraw, pProj, nX, nY, nW, nH, fPxX, fPxY, fAx, fAy, fBx, fBy };
+    const float aSunDir[3] = { pSun[0] / fSunLength, pSun[1] / fSunLength, pSun[2] / fSunLength };
+
+    BeginCookies();
+    BeginCasterArrays();
+    RenderCookies(nCookies);
+    BlurCookies(nCookies);
+    DrawCasterMask(nCookies, view);
+    EndCasterArrays();
+    DrawReceivers(nCookies, view, aSunDir, light);
 }
 
 // Rigid surfaces keep their vertices in the model, so only the bone goes into the batch matrix.
@@ -946,8 +1199,9 @@ static void AddRigid(Caster& c, const float* W)
 
     const auto nPart = *reinterpret_cast<const int32_t*>(nSurface + engine::nSurfacePart);
     const auto nBone = *reinterpret_cast<const uint8_t*>(nModel + nPart + g.nPartBone);
-    const auto* B = reinterpret_cast<const float*>(nBones + engine::nBoneBase + nBone * engine::nBoneSize +
-        *reinterpret_cast<const int16_t*>(nX + engine::nXBoneOffset));
+    const auto nBoneOffset = *reinterpret_cast<const int16_t*>(nX + engine::nXBoneOffset);
+    const auto nBoneAt = nBones + engine::nBoneBase + nBone * engine::nBoneSize + nBoneOffset;
+    const auto* B = reinterpret_cast<const float*>(nBoneAt);
 
     // Bone rows are the axes then the origin: local = x * B0 + y * B1 + z * B2 + B3.
     Batch b{};
@@ -965,21 +1219,51 @@ static void AddRigid(Caster& c, const float* W)
     c.aBatches.push_back(b);
 }
 
-static void AddTess(Caster& c, const float* W, int32_t nVertexStart, int32_t nVertices, int32_t nIndexStart, int32_t nIndexes, int32_t nComponents)
+// The tess range one surface appended.
+struct TessSpan
+{
+    int32_t nIndexStart;
+    int32_t nVertexStart;
+    int32_t nIndexes;
+    int32_t nVertices;
+    int32_t nComponents;
+};
+
+// A surface that overflowed tess flushed it and started again from zero.
+static TessSpan ReadTessSpan()
+{
+    const auto nIndexEnd = *reinterpret_cast<const int32_t*>(g.nTessIndexCount);
+    const auto nVertexEnd = *reinterpret_cast<const int32_t*>(g.nTessVertexCount);
+
+    TessSpan s{};
+    s.nIndexStart = nSurfaceIndexes;
+    s.nVertexStart = nSurfaceVertices;
+    if (nIndexEnd < s.nIndexStart || nVertexEnd < s.nVertexStart)
+    {
+        s.nIndexStart = 0;
+        s.nVertexStart = 0;
+    }
+    s.nIndexes = nIndexEnd - s.nIndexStart;
+    s.nVertices = nVertexEnd - s.nVertexStart;
+    s.nComponents = *reinterpret_cast<const int32_t*>(g.nTessComponents);
+    return s;
+}
+
+static void AddTess(Caster& c, const float* W, const TessSpan& s)
 {
     Batch b{};
     std::copy(W, W + 12, b.W);
     b.nRaw = c.aRaw.size();
     b.nIndex = c.aIndexes.size();
-    b.nStride = nComponents;
-    b.nBase = nVertexStart;
-    b.nVertices = nVertices;
-    b.nIndexes = nIndexes;
+    b.nStride = s.nComponents;
+    b.nBase = s.nVertexStart;
+    b.nVertices = s.nVertices;
+    b.nIndexes = s.nIndexes;
 
-    const auto* pIn = reinterpret_cast<const float*>(g.nTessXyz) + nVertexStart * nComponents;
-    const auto* pIndexes = reinterpret_cast<const uint16_t*>(g.nTessIndexes) + nIndexStart;
-    c.aRaw.insert(c.aRaw.end(), pIn, pIn + nVertices * nComponents);
-    c.aIndexes.insert(c.aIndexes.end(), pIndexes, pIndexes + nIndexes);
+    const auto* pIn = reinterpret_cast<const float*>(g.nTessXyz) + s.nVertexStart * s.nComponents;
+    const auto* pIndexes = reinterpret_cast<const uint16_t*>(g.nTessIndexes) + s.nIndexStart;
+    c.aRaw.insert(c.aRaw.end(), pIn, pIn + s.nVertices * s.nComponents);
+    c.aIndexes.insert(c.aIndexes.end(), pIndexes, pIndexes + s.nIndexes);
     c.aBatches.push_back(b);
 }
 
@@ -990,81 +1274,107 @@ static void SurfaceCall_Hook(SafetyHookContext& ctx)
     nSurfaceIndexes = *reinterpret_cast<const int32_t*>(g.nTessIndexCount);
 }
 
-// Takes what one model surface just drew. Surfaces of shaders flagged 0x4 in shader+0x4C share a tess batch across
-// entities (RB_RenderDrawSurfList 0x4CC766 skips the flush), so tess is copied per surface rather than per flush.
-static void SurfaceReturn_Hook(SafetyHookContext&)
+// A refdef entity other than the world, in a scene that has a world.
+static bool IsSceneEntity(uintptr_t nEntity)
 {
-    const auto nEntity = *reinterpret_cast<const uintptr_t*>(g.nCurrentEntity);
     const auto nFirst = *reinterpret_cast<const uintptr_t*>(g.nEntities);
-    const auto nShader = *reinterpret_cast<const uintptr_t*>(g.nTessShader);
-    const auto nIndexEnd = *reinterpret_cast<const int32_t*>(g.nTessIndexCount);
-    const auto nVertexEnd = *reinterpret_cast<const int32_t*>(g.nTessVertexCount);
-    const auto nComponents = *reinterpret_cast<const int32_t*>(g.nTessComponents);
-    const auto nType = nSurface ? *reinterpret_cast<const int32_t*>(nSurface) : -1;
-    const auto bRigid = nType >= engine::nFirstRigid && nType <= engine::nLastRigid;
+    const auto nEnd = nFirst + engine::nEntitySize * engine::nMaxEntities;
+    const bool bNoWorld = (*reinterpret_cast<const int32_t*>(g.nRdFlags) & engine::nNoWorldModel) != 0;
+    return nFirst && nEntity != g.nWorldEntity && nEntity >= nFirst && nEntity < nEnd && !bNoWorld;
+}
 
-    // A surface that overflowed tess flushed it and started again from zero.
-    auto nIndexStart = nSurfaceIndexes, nVertexStart = nSurfaceVertices;
-    if (nIndexEnd < nIndexStart || nVertexEnd < nVertexStart)
-        nIndexStart = nVertexStart = 0;
-    const auto nIndexes = nIndexEnd - nIndexStart;
-    const auto nVertices = nVertexEnd - nVertexStart;
+static bool IsOpaqueShader(uintptr_t nShader)
+{
+    if (!nShader || *reinterpret_cast<const float*>(nShader + engine::nShaderSort) > engine::fLastOpaqueSort)
+        return false;
 
-    if (!bShadows || !nFirst || nEntity == g.nWorldEntity || nEntity < nFirst || nEntity >= nFirst + engine::nEntitySize * engine::nMaxEntities ||
-        !nShader || (*reinterpret_cast<const int32_t*>(g.nRdFlags) & engine::nNoWorldModel) ||
-        *reinterpret_cast<const float*>(nShader + engine::nShaderSort) > engine::fLastOpaqueSort)
-        return;
-    if (!bRigid && (nIndexes <= 0 || nVertices <= 0 || nComponents < 3 || nComponents > 4 ||
-        *reinterpret_cast<const uint32_t*>(nShader + engine::nShaderBuffer)))
-        return;
     const auto nStages = (std::min)(*reinterpret_cast<const int32_t*>(nShader + engine::nShaderStages), 8);
     for (int32_t i = 0; i < nStages; ++i)
     {
         const auto nStage = *reinterpret_cast<const uintptr_t*>(nShader + engine::nShaderStage + i * 4);
         if (nStage && (*reinterpret_cast<const uint32_t*>(nStage + engine::nStageState) & engine::nAlphaTest))
-            return;
+            return false;
     }
-    if (!bPicked)
-        Pick();
-    if (!Picked(nEntity))
-        return;
+    return true;
+}
 
-    static size_t nCurrent = 0;
-    if (nCurrent >= nCasters || aCasters[nCurrent].nEntity != nEntity)
-    {
-        nCurrent = 0;
-        while (nCurrent < nCasters && aCasters[nCurrent].nEntity != nEntity)
-            ++nCurrent;
-        if (nCurrent == nCasters)
-        {
-            if (nCasters == static_cast<size_t>(nMaxCookies))
-                return;
-            if (nCasters == aCasters.size())
-                aCasters.emplace_back();
-            aCasters[nCasters].nEntity = nEntity;
-            aCasters[nCasters].aBatches.clear();
-            aCasters[nCasters].aRaw.clear();
-            aCasters[nCasters].aIndexes.clear();
-            ++nCasters;
-        }
-    }
-    auto& c = aCasters[nCurrent];
+static bool IsTessUsable(const TessSpan& s, uintptr_t nShader)
+{
+    const bool bShaderBuffer = *reinterpret_cast<const uint32_t*>(nShader + engine::nShaderBuffer) != 0;
+    return s.nIndexes > 0 && s.nVertices > 0 && s.nComponents >= 3 && s.nComponents <= 4 && !bShaderBuffer;
+}
 
-    // World = inverse(view) * or.modelMatrix. The view is rigid, so its inverse is the transposed rotation.
+// The caster for this entity, added if it is new. Null once every cookie is taken.
+static size_t nCurrentCaster = 0;
+
+static Caster* EnsureCaster(uintptr_t nEntity)
+{
+    if (nCurrentCaster < nCasters && aCasters[nCurrentCaster].nEntity == nEntity)
+        return &aCasters[nCurrentCaster];
+
+    nCurrentCaster = 0;
+    while (nCurrentCaster < nCasters && aCasters[nCurrentCaster].nEntity != nEntity)
+        ++nCurrentCaster;
+    if (nCurrentCaster < nCasters)
+        return &aCasters[nCurrentCaster];
+
+    if (nCasters == static_cast<size_t>(nMaxCookies))
+        return nullptr;
+    if (nCasters == aCasters.size())
+        aCasters.emplace_back();
+
+    auto& c = aCasters[nCasters];
+    c.nEntity = nEntity;
+    c.aBatches.clear();
+    c.aRaw.clear();
+    c.aIndexes.clear();
+    ++nCasters;
+    return &c;
+}
+
+// World = inverse(view) * or.modelMatrix. The view is rigid, so its inverse is the transposed rotation.
+static void ModelToWorld(float* W)
+{
     const auto* V = reinterpret_cast<const float*>(g.nViewMatrix);
     const auto* M = reinterpret_cast<const float*>(g.nModelMatrix);
-    float W[12];
     for (int32_t r = 0; r < 3; ++r)
     {
         for (int32_t k = 0; k < 4; ++k)
             W[r * 4 + k] = V[r * 4] * M[k * 4] + V[r * 4 + 1] * M[k * 4 + 1] + V[r * 4 + 2] * M[k * 4 + 2];
         W[r * 4 + 3] -= V[r * 4] * V[12] + V[r * 4 + 1] * V[13] + V[r * 4 + 2] * V[14];
     }
+}
+
+// Takes what one model surface just drew. Surfaces of shaders flagged 0x4 in shader+0x4C share a tess batch across
+// entities (RB_RenderDrawSurfList 0x4CC766 skips the flush), so tess is copied per surface rather than per flush.
+static void SurfaceReturn_Hook(SafetyHookContext&)
+{
+    const auto nEntity = *reinterpret_cast<const uintptr_t*>(g.nCurrentEntity);
+    const auto nShader = *reinterpret_cast<const uintptr_t*>(g.nTessShader);
+    const auto nType = nSurface ? *reinterpret_cast<const int32_t*>(nSurface) : -1;
+    const auto bRigid = nType >= engine::nFirstRigid && nType <= engine::nLastRigid;
+    const auto span = ReadTessSpan();
+
+    if (!bShadows || !IsSceneEntity(nEntity) || !IsOpaqueShader(nShader))
+        return;
+    if (!bRigid && !IsTessUsable(span, nShader))
+        return;
+    if (!bPicked)
+        Pick();
+    if (!Picked(nEntity))
+        return;
+
+    auto* pCaster = EnsureCaster(nEntity);
+    if (!pCaster)
+        return;
+
+    float W[12];
+    ModelToWorld(W);
 
     if (bRigid)
-        AddRigid(c, W);
+        AddRigid(*pCaster, W);
     else
-        AddTess(c, W, nVertexStart, nVertices, nIndexStart, nIndexes, nComponents);
+        AddTess(*pCaster, W, span);
 }
 
 export bool ShadowsPending()
@@ -1079,6 +1389,13 @@ export void EndShadowFrame()
     bPicked = false;
 }
 
+// call [ecx*4+...] at both surface calls once the exe is unpacked.
+static bool SurfaceCallsReady()
+{
+    static constexpr uint8_t bCall[] = { 0xFF, 0x14, 0x8D };
+    return Matches(g.aSurfaceCall[0], bCall, sizeof(bCall)) && Matches(g.aSurfaceCall[1], bCall, sizeof(bCall));
+}
+
 class Shadows
 {
 public:
@@ -1090,13 +1407,14 @@ public:
 
             std::thread([]()
             {
-                static constexpr uint8_t bCall[] = { 0xFF, 0x14, 0x8D };
-                if (!WaitUntil([]() { return Matches(g.aSurfaceCall[0], bCall, sizeof(bCall)) && Matches(g.aSurfaceCall[1], bCall, sizeof(bCall)); }))
+                if (!WaitUntil(SurfaceCallsReady))
                     return;
                 for (int32_t i = 0; i < 2; ++i)
                 {
-                    aSurfaceHooks[i * 2] = safetyhook::create_mid(reinterpret_cast<void*>(g.aSurfaceCall[i]), SurfaceCall_Hook);
-                    aSurfaceHooks[i * 2 + 1] = safetyhook::create_mid(reinterpret_cast<void*>(g.aSurfaceReturn[i]), SurfaceReturn_Hook);
+                    const auto pCall = reinterpret_cast<void*>(g.aSurfaceCall[i]);
+                    const auto pReturn = reinterpret_cast<void*>(g.aSurfaceReturn[i]);
+                    aSurfaceHooks[i * 2] = safetyhook::create_mid(pCall, SurfaceCall_Hook);
+                    aSurfaceHooks[i * 2 + 1] = safetyhook::create_mid(pReturn, SurfaceReturn_Hook);
                 }
             }).detach();
         };

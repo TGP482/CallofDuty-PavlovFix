@@ -30,8 +30,8 @@ namespace engine
         uintptr_t nViewport;
         uintptr_t nProjection;
         uintptr_t nRdFlags;
-        // Blended fog state.
-        uintptr_t nFog;
+        // glState glStateBits, which is followed by the engine's record of what GL fog is set to.
+        uintptr_t nGlState;
         // glState.currenttmu and currenttextures, the engine's own record of what is bound (GL_SelectTexture 0x4F3810).
         uintptr_t nActiveTmu;
         uintptr_t nTextures;
@@ -40,21 +40,15 @@ namespace engine
     };
 
     constexpr Addresses kBase{ 0x004CC779, 0x004CCB3B, { 0xA1, 0x48, 0x95, 0x54, 0x01 }, 0x01549950, 0x01549970, 0x015496EC,
-        0x01535920, 0x015345A0, 0x015345A8, 0x004CCAFD };
+        0x01534630, 0x015345A0, 0x015345A8, 0x004CCAFD };
     constexpr Addresses kUO{ 0x004D78C9, 0x004D7C96, { 0xA1, 0xAC, 0xCB, 0x7B, 0x04 }, 0x047A7690, 0x047A76B0, 0x047A742C,
-        0x047A8F80, 0x047BDEE0, 0x047BDEE8, 0x004D7C58 };
+        0x047BDF70, 0x047BDEE0, 0x047BDEE8, 0x004D7C58 };
 
-    struct Fog
-    {
-        int32_t nMode;
-        int32_t aPad[3];
-        float aColor[4];
-        float fStart;
-        float fEnd;
-        float fPad;
-        float fDensity;
-        int32_t nEnabled;
-    };
+    constexpr uint32_t nFogBit = 0x200000;
+    constexpr uintptr_t nFogMode = 0x08;
+    constexpr uintptr_t nFogStart = 0x20;
+    constexpr uintptr_t nFogEnd = 0x24;
+    constexpr uintptr_t nFogDensity = 0x28;
 
     constexpr uint8_t bCut[] = { 0x8B, 0x4C, 0x24, 0x14, 0x8B, 0x51, 0x4C, 0x8B, 0x45, 0x4C };
     constexpr uint8_t bSurface[] = { 0x8B, 0x54, 0x24, 0x20, 0x8B, 0x02, 0x8B, 0x08, 0x50 };
@@ -93,7 +87,8 @@ static const char* szAO =
     "uniform vec4 k;"
     "uniform vec4 s;"
     "float Z(vec2 t) { return min(texture2D(d, t).r, 0.99999); }"
-    "vec3 P(vec2 t) { return vec3(t * k.xy + k.zw, 1.0) * (s.z / (1.0 - Z(t))); }"
+    "uniform vec2 j;"
+    "vec3 P(vec2 t) { return vec3(t * k.xy + k.zw, 1.0) * (j.y / (2.0 * Z(t) - 1.0 + j.x)); }"
     "void main()"
     "{"
     "    vec2 u = gl_FragCoord.xy * s.xy;"
@@ -133,7 +128,8 @@ static const char* szBlur =
     "uniform vec4 s;"
     "uniform vec2 px;"
     "uniform vec4 f;"
-    "float L(vec2 t) { return s.z / (1.0 - min(texture2D(d, t).r, 0.99999)); }"
+    "uniform vec2 j;"
+    "float L(vec2 t) { return j.y / (2.0 * min(texture2D(d, t).r, 0.99999) - 1.0 + j.x); }"
     "void main()"
     "{"
     "    vec2 u = gl_FragCoord.xy * px;"
@@ -351,19 +347,25 @@ static GLint Uniform(GLuint nProgram, const char* szName)
 
 static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, float fPxX, float fPxY, float fAx, float fAy, float fBx, float fBy)
 {
-    const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
-    const auto fMode = !fog.nEnabled ? 0.0f : fog.nMode == GL_LINEAR ? 1.0f : fog.nMode == GL_EXP ? 2.0f : 3.0f;
+    const auto nMode = *reinterpret_cast<const int32_t*>(g.nGlState + engine::nFogMode);
+    const auto fMode = !(*reinterpret_cast<const uint32_t*>(g.nGlState) & engine::nFogBit) ? 0.0f :
+        nMode == GL_LINEAR ? 1.0f : nMode == GL_EXP ? 2.0f : nMode == GL_EXP2 ? 3.0f : 0.0f;
+    const auto fStart = *reinterpret_cast<const float*>(g.nGlState + engine::nFogStart);
+    const auto fEnd = *reinterpret_cast<const float*>(g.nGlState + engine::nFogEnd);
+    const auto fDensity = *reinterpret_cast<const float*>(g.nGlState + engine::nFogDensity);
 
     glBindFramebuffer(nFramebuffer, aFrame[0]);
     glUseProgram(nAO);
     glUniform4f(Uniform(nAO, "k"), fAx / pProj[0], fAy / pProj[5], fBx / pProj[0], fBy / pProj[5]);
     glUniform4f(Uniform(nAO, "s"), fPxX, fPxY, fNear, 32.0f);
+    glUniform2f(Uniform(nAO, "j"), pProj[10], pProj[14]);
     Quad();
 
     glUseProgram(nBlur);
     const auto nStep = Uniform(nBlur, "s");
     const auto nFog = Uniform(nBlur, "f");
     glUniform2f(Uniform(nBlur, "px"), fPxX, fPxY);
+    glUniform2f(Uniform(nBlur, "j"), pProj[10], pProj[14]);
 
     glBindFramebuffer(nFramebuffer, aFrame[1]);
     glBindTexture(GL_TEXTURE_2D, aTex[0]);
@@ -374,7 +376,7 @@ static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, f
     glBindFramebuffer(nFramebuffer, nDraw);
     glBindTexture(GL_TEXTURE_2D, aTex[1]);
     glUniform4f(nStep, 0.0f, fPxY, fNear, 0.0f);
-    glUniform4f(nFog, fMode, fog.fStart, fog.fEnd, fog.fDensity);
+    glUniform4f(nFog, fMode, fStart, fEnd, fDensity);
     glEnable(GL_STENCIL_TEST);
     glStencilFunc(GL_NOTEQUAL, nModelBit, nModelBit);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
