@@ -69,7 +69,12 @@ static void Redirect(uintptr_t nCall, void* pTarget)
 static void Install()
 {
     // Allocs and frees move together or not at all, a heap block handed to the hunk free is fatal.
-    if (!WaitUntil([]() { return AllMatch(g.aAllocCalls, std::size(g.aAllocCalls), g.bAllocCall) && AllMatch(g.aFreeCalls, std::size(g.aFreeCalls), g.bFreeCall); }))
+    const auto Ready = []()
+    {
+        return AllMatch(g.aAllocCalls, std::size(g.aAllocCalls), g.bAllocCall) &&
+            AllMatch(g.aFreeCalls, std::size(g.aFreeCalls), g.bFreeCall);
+    };
+    if (!WaitUntil(Ready))
         return LogWarn("Screenshot: temp hunk call sites not found, left as is");
 
     for (const auto nCall : g.aAllocCalls)

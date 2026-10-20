@@ -121,7 +121,10 @@ static std::string CloseOurs()
 // Internal resolution is shown as a percentage of the window, which only exists once the renderer is up.
 static int32_t nWindowW = 0, nWindowH = 0;
 
-static int32_t ScalePixels(int32_t n, float fPercent) { return static_cast<int32_t>(std::lround(n * fPercent / 100.0f)); }
+static int32_t ScalePixels(int32_t n, float fPercent)
+{
+    return static_cast<int32_t>(std::lround(n * fPercent / 100.0f));
+}
 
 static std::string ScaleLabel(float fPercent)
 {
@@ -157,7 +160,8 @@ static float Current(const Row& r)
 // An ini value off the list still gets a slot, or the arrows would show a blank.
 static void EnsureChoice(Row& r, float f)
 {
-    const auto it = std::find_if(r.aChoices.begin(), r.aChoices.end(), [f](const auto& c) { return c.second >= f - 0.001f; });
+    const auto AtOrPast = [f](const auto& c) { return c.second >= f - 0.001f; };
+    const auto it = std::find_if(r.aChoices.begin(), r.aChoices.end(), AtOrPast);
     if (it == r.aChoices.end() || std::fabs(it->second - f) > 0.001f)
         r.aChoices.insert(it, { r.eKind == Kind::Scale ? ScaleLabel(f) : Number(f), f });
 }
@@ -265,9 +269,10 @@ static bool ReplaceFirst(std::string& s, std::string_view from, std::string_view
 static void PatchOptions(std::string& s)
 {
     // Every stock tab closes the credits page, so our pages close alongside it.
+    const std::string_view szCredits = "close options_credits;";
     const auto szCloses = "close options_credits; " + CloseOurs();
-    for (auto n = s.find("close options_credits;"); n != std::string::npos; n = s.find("close options_credits;", n + szCloses.size()))
-        s.replace(n, sizeof("close options_credits;") - 1, szCloses);
+    for (auto n = s.find(szCredits); n != std::string::npos; n = s.find(szCredits, n + szCloses.size()))
+        s.replace(n, szCredits.size(), szCloses);
 
     const auto nBack = s.find("\"@MENU_BACK\"");
     const auto nItem = nBack == std::string::npos ? std::string::npos : s.rfind("itemDef", nBack);
@@ -389,7 +394,21 @@ static void Load()
     }
 }
 
-// Only the number is swapped, so each line keeps its comment.
+// Only the number is swapped, so the line keeps its comment.
+static std::string WithValue(const std::string& line, size_t nEquals, const std::string& value)
+{
+    const auto nComment = line.find("//", nEquals);
+    auto head = line.substr(0, nEquals + 1) + " " + value;
+
+    if (nComment != std::string::npos)
+    {
+        head.resize((std::max)(head.size() + 1, nComment), ' ');
+        head += line.substr(nComment);
+    }
+
+    return head;
+}
+
 static void WriteIni(const std::map<std::string, std::string>& changes)
 {
     const auto path = CIniReader("").GetIniPath();
@@ -412,18 +431,7 @@ static void WriteIni(const std::map<std::string, std::string>& changes)
             key.erase(key.find_last_not_of(" \t") + 1);
 
             if (const auto it = changes.find(section + "/" + key); it != changes.end())
-            {
-                const auto nComment = line.find("//", nEquals);
-                auto head = line.substr(0, nEquals + 1) + " " + it->second;
-
-                if (nComment != std::string::npos)
-                {
-                    head.resize((std::max)(head.size() + 1, nComment), ' ');
-                    head += line.substr(nComment);
-                }
-
-                line = head;
-            }
+                line = WithValue(line, nEquals, it->second);
         }
 
         aLines.push_back(line);

@@ -4,6 +4,7 @@ module;
 #include <gl/GL.h>
 #include <cstring>
 #include <cmath>
+#include <span>
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -168,16 +169,20 @@ static const auto& g = ForGame(engine::kBase, engine::kUO);
 struct HudLayout
 {
     const char* szMenu;
-    float fX, fY;
-    float fConsoleX, fConsoleY;
+    float fX;
+    float fY;
+    float fConsoleX;
+    float fConsoleY;
     float fScale;
     const char* szTextItem;
-    float fTextScale, fConsoleTextScale;
+    float fTextScale;
+    float fConsoleTextScale;
 };
 
 static constexpr float fConsoleStretch = 4.0f / 3.0f;
 
-// The compass disc ends 201/256 across its texture and is narrower round than stretched, so its neighbours close the gap.
+// The compass disc ends 201/256 across its texture and is narrower round than stretched, so its
+// neighbours close the gap.
 static constexpr float fCompassSlack = 160.0f * (201.0f / 256.0f) * (1.0f - 1.2f / fConsoleStretch);
 
 static constexpr HudLayout aHudLayout[] =
@@ -554,70 +559,90 @@ static int32_t Side(float fLeft, float fRight)
     return 0;
 }
 
+// The horizontal span of the items on each side of the menu, indexed by side + 1.
+struct SideSpans
+{
+    float fMin[3];
+    float fMax[3];
+};
+
+static std::span<const uintptr_t> MenuItems(uintptr_t nMenu)
+{
+    const auto nItems = *reinterpret_cast<int32_t*>(nMenu + g.nMenuItemCount);
+    const auto* pItems = reinterpret_cast<const uintptr_t*>(nMenu + g.nMenuItems);
+    return { pItems, static_cast<size_t>((std::max)(nItems, 0)) };
+}
+
+static SideSpans MeasureEdges(uintptr_t nMenu)
+{
+    SideSpans spans{ { fVirtualWidth, fVirtualWidth, fVirtualWidth }, { 0.0f, 0.0f, 0.0f } };
+    for (const auto nItem : MenuItems(nMenu))
+    {
+        if (!nItem)
+            continue;
+
+        const auto* pItem = reinterpret_cast<float*>(nItem);
+        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]) + 1;
+        spans.fMin[nSide] = (std::min)(spans.fMin[nSide], pItem[0]);
+        spans.fMax[nSide] = (std::max)(spans.fMax[nSide], pItem[0] + pItem[2]);
+    }
+    return spans;
+}
+
+// A centred item overlapping an edge group, like the weapon name beside the ammo box, rides with it.
+static int32_t ItemSide(const float* pItem, const SideSpans& spans)
+{
+    const auto nSide = Side(pItem[0], pItem[0] + pItem[2]);
+    if (nSide)
+        return nSide;
+    if (spans.fMax[2] > 0.0f && pItem[0] + pItem[2] > spans.fMin[2])
+        return 1;
+    if (spans.fMin[0] < fVirtualWidth && pItem[0] < spans.fMax[0])
+        return -1;
+    return 0;
+}
+
+// The centre group is measured again once the items riding with an edge are taken out of it.
+static void MeasureCentre(uintptr_t nMenu, SideSpans& spans)
+{
+    spans.fMin[1] = fVirtualWidth;
+    spans.fMax[1] = 0.0f;
+
+    for (const auto nItem : MenuItems(nMenu))
+    {
+        if (!nItem)
+            continue;
+
+        const auto* pItem = reinterpret_cast<float*>(nItem);
+        if (ItemSide(pItem, spans))
+            continue;
+
+        spans.fMin[1] = (std::min)(spans.fMin[1], pItem[0]);
+        spans.fMax[1] = (std::max)(spans.fMax[1], pItem[0] + pItem[2]);
+    }
+}
+
 // Items hanging off the same edge move together so a backdrop and its text stay stacked. The
 // compass and the stance icon grow about their menu's own corner, the way the 360 grows them.
 static void PlaceItems(uintptr_t nMenu, float fScale)
 {
     const auto* pMenu = reinterpret_cast<float*>(nMenu);
-    const auto nItems = *reinterpret_cast<int32_t*>(nMenu + g.nMenuItemCount);
-    const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + g.nMenuItems);
+    auto spans = MeasureEdges(nMenu);
+    MeasureCentre(nMenu, spans);
 
-    float fMin[3] = { fVirtualWidth, fVirtualWidth, fVirtualWidth };
-    float fMax[3] = { 0.0f, 0.0f, 0.0f };
-
-    for (int32_t j = 0; j < nItems; ++j)
+    for (const auto nItem : MenuItems(nMenu))
     {
-        if (!pItems[j])
+        if (!nItem)
             continue;
 
-        const auto* pItem = reinterpret_cast<float*>(pItems[j]);
-        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]) + 1;
-        fMin[nSide] = (std::min)(fMin[nSide], pItem[0]);
-        fMax[nSide] = (std::max)(fMax[nSide], pItem[0] + pItem[2]);
-    }
+        auto* pItem = reinterpret_cast<float*>(nItem);
+        const auto nSide = ItemSide(pItem, spans);
 
-    // A centred item overlapping an edge group, like the weapon name beside the ammo box, rides with it.
-    const auto ItemSide = [&](const float* pItem)
-    {
-        const auto nSide = Side(pItem[0], pItem[0] + pItem[2]);
-        if (nSide)
-            return nSide;
-        if (fMax[2] > 0.0f && pItem[0] + pItem[2] > fMin[2])
-            return 1;
-        if (fMin[0] < fVirtualWidth && pItem[0] < fMax[0])
-            return -1;
-        return 0;
-    };
-
-    fMin[1] = fVirtualWidth;
-    fMax[1] = 0.0f;
-
-    for (int32_t j = 0; j < nItems; ++j)
-    {
-        if (!pItems[j])
-            continue;
-
-        const auto* pItem = reinterpret_cast<float*>(pItems[j]);
-        if (ItemSide(pItem))
-            continue;
-
-        fMin[1] = (std::min)(fMin[1], pItem[0]);
-        fMax[1] = (std::max)(fMax[1], pItem[0] + pItem[2]);
-    }
-
-    for (int32_t j = 0; j < nItems; ++j)
-    {
-        if (!pItems[j])
-            continue;
-
-        auto* pItem = reinterpret_cast<float*>(pItems[j]);
-        const auto nSide = ItemSide(pItem);
-
-        float fAnchor = (fMin[nSide + 1] + fMax[nSide + 1]) * 0.5f;
+        float fAnchor = (spans.fMin[nSide + 1] + spans.fMax[nSide + 1]) * 0.5f;
         if (nSide < 0)
-            fAnchor = fMin[0];
+            fAnchor = spans.fMin[0];
         else if (nSide > 0)
-            fAnchor = fMax[2];
+            fAnchor = spans.fMax[2];
 
         pItem[0] = pMenu[0] + (pItem[0] - pMenu[0]) * fScale + Stretched(fAnchor, nSide) - fAnchor;
         pItem[1] = pMenu[1] + (pItem[1] - pMenu[1]) * fScale;
@@ -626,8 +651,29 @@ static void PlaceItems(uintptr_t nMenu, float fScale)
     }
 }
 
-// hudelem_t: type, x, y, fontScale, font, alignX, alignY, width at 12, height at 13.
+// hudelem_t as int32 slots: type, x, y, fontScale, font, alignX, alignY, width at 12, height at 13.
 // The 360 scripts place these apart from the pc ones. Pc values in, 360 values out, sizes uniform.
+namespace hudelem
+{
+    constexpr size_t nType = 0;
+    constexpr size_t nX = 1;
+    constexpr size_t nY = 2;
+    constexpr size_t nFontScale = 3;
+    constexpr size_t nAlignX = 5;
+    constexpr size_t nAlignY = 6;
+    constexpr size_t nWidth = 12;
+    constexpr size_t nHeight = 13;
+
+    constexpr int32_t nTypeShader = 3;
+    constexpr int32_t nAlignStart = 0;
+    constexpr int32_t nAlignMiddle = 1;
+    constexpr int32_t nAlignEnd = 2;
+
+    // The two timer types and the two clock types.
+    static bool IsTimer(int32_t nType) { return nType == 4 || nType == 5; }
+    static bool IsClock(int32_t nType) { return nType == 8 || nType == 9; }
+}
+
 static const int32_t nTankBarX = static_cast<int32_t>(Stretched(575.0f, 1));
 static const int32_t nTankIconX = 530 + nTankBarX - 575;
 static const int32_t nFlakIconX = static_cast<int32_t>(Stretched(602.0f, 1)) - 32;
@@ -635,34 +681,44 @@ static const int32_t nClockX = static_cast<int32_t>(Stretched(44.0f, -1)) + 32;
 
 static void ConsoleElement(int32_t* p)
 {
-    const bool bShader = p[0] == 3;
-    const auto At = [&](int32_t nX, int32_t nY) { return p[1] == nX && p[2] == nY; };
+    using namespace hudelem;
+
+    const auto At = [&](int32_t nAtX, int32_t nAtY) { return p[nX] == nAtX && p[nY] == nAtY; };
+    const auto Aligned = [&](int32_t nHorizontal, int32_t nVertical)
+    {
+        return p[nAlignX] == nHorizontal && p[nAlignY] == nVertical;
+    };
+    const bool bShader = p[nType] == nTypeShader;
+    const bool bTimerLeft = IsTimer(p[nType]) && Aligned(nAlignStart, nAlignMiddle) && (p[nX] == 460 || p[nX] == 470);
+    const bool bTankBar = bShader && Aligned(nAlignEnd, nAlignEnd) && (At(635, 450) || At(nTankBarX, 390));
+    const bool bIconSize = p[nWidth] == 64 && p[nHeight] == 64;
+    const bool bIconPlace = At(590, 420) || At(nTankIconX, 360) || At(nFlakIconX, 360);
+    const bool bFireIcon = bShader && Aligned(nAlignMiddle, nAlignMiddle) && bIconSize && bIconPlace;
 
     // Mission timer, left at 460 or 470 against centred at 320,110 and 1.2 scale.
-    if ((p[0] == 4 || p[0] == 5) && p[5] == 0 && p[6] == 1 && (p[1] == 460 || p[1] == 470))
+    if (bTimerLeft)
     {
-        p[5] = 1;
-        p[1] = 320;
-        p[2] = 110;
-        *reinterpret_cast<float*>(&p[3]) = 1.2f;
+        p[nAlignX] = nAlignMiddle;
+        p[nX] = 320;
+        p[nY] = 110;
+        *reinterpret_cast<float*>(&p[nFontScale]) = 1.2f;
     }
     // Tank health bar, 635,450 against 575,390.
-    else if (bShader && p[5] == 2 && p[6] == 2 && (At(635, 450) || At(nTankBarX, 390)))
+    else if (bTankBar)
     {
-        p[1] = nTankBarX;
-        p[2] = 390;
+        p[nX] = nTankBarX;
+        p[nY] = 390;
         bTankHudSeen = true;
     }
     // Fire ready icon, 590,420 against 530,360 beside the tank bar and 570,360 on a flak gun.
-    else if (bShader && p[5] == 1 && p[6] == 1 && p[12] == 64 && p[13] == 64 &&
-        (At(590, 420) || At(nTankIconX, 360) || At(nFlakIconX, 360)))
+    else if (bFireIcon)
     {
-        p[1] = bTankHud ? nTankIconX : nFlakIconX;
-        p[2] = 360;
+        p[nX] = bTankHud ? nTankIconX : nFlakIconX;
+        p[nY] = 360;
     }
     // Stopwatch at 36, the 360's setClock adds 40.
-    else if ((p[0] == 8 || p[0] == 9) && p[1] == 36)
-        p[1] = nClockX;
+    else if (IsClock(p[nType]) && p[nX] == 36)
+        p[nX] = nClockX;
 }
 
 static void ConsoleObjectives(intptr_t* pArgs)
@@ -711,19 +767,17 @@ static void ApplyHudLayout()
         if (!pLayout->szTextItem)
             continue;
 
-        const auto nItems = *reinterpret_cast<int32_t*>(nMenu + g.nMenuItemCount);
-        const auto* pItems = reinterpret_cast<uintptr_t*>(nMenu + g.nMenuItems);
-
-        for (int32_t j = 0; j < nItems; ++j)
+        const auto fTextScale = bConsoleHud ? pLayout->fConsoleTextScale : pLayout->fTextScale;
+        for (const auto nItem : MenuItems(nMenu))
         {
-            if (!pItems[j])
+            if (!nItem)
                 continue;
 
-            const auto* szItem = *reinterpret_cast<const char**>(pItems[j] + engine::nWindowName);
+            const auto* szItem = *reinterpret_cast<const char**>(nItem + engine::nWindowName);
             if (*pLayout->szTextItem && (!szItem || std::strcmp(szItem, pLayout->szTextItem)))
                 continue;
 
-            *reinterpret_cast<float*>(pItems[j] + g.nItemTextScale) = bConsoleHud ? pLayout->fConsoleTextScale : pLayout->fTextScale;
+            *reinterpret_cast<float*>(nItem + g.nItemTextScale) = fTextScale;
         }
     }
 }
@@ -784,81 +838,103 @@ static void CrosshairEnd_Hook(SafetyHookContext&)
         --nCrosshairDepth;
 }
 
-static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
+// A centred element draws label and value apart, anchoring each would pull them apart.
+static bool IsCentredElement()
+{
+    return pElement && pElement[hudelem::nAlignX] == hudelem::nAlignMiddle && pElement[hudelem::nX] == 320;
+}
+
+static void ConsoleMessageWindow(intptr_t* pArgs)
+{
+    pArgs[1] = nConsoleMessageX;
+    pArgs[2] -= nConsoleMessageRaise;
+}
+
+// Pushes the hud back out to the screen edges once the 2D layer is wider than 4:3.
+static void AdjustWide(intptr_t* pArgs)
+{
+    auto* pFloat = reinterpret_cast<float*>(pArgs);
+
+    switch (pArgs[0])
+    {
+    case engine::nStretchPic:
+    case engine::nRotatedPic:
+        if (nHudDepth || IsFullWidth(pFloat[1], pFloat[3]))
+            AdjustRect(&pFloat[1], &pFloat[3]);
+        break;
+    case engine::nRotatedQuad:
+        if (nHudDepth)
+            AdjustQuad(reinterpret_cast<float*>(pArgs[1]));
+        break;
+    case engine::nDrawText:
+        if (nHudDepth && !IsCentredElement())
+            AdjustText(pArgs);
+        break;
+    case engine::nMessageWindow:
+        if (bConsoleHud)
+            ConsoleMessageWindow(pArgs);
+        AdjustWindow(pArgs);
+        break;
+    case engine::nBoldWindow:
+    case engine::nMiniConsole:
+        AdjustWindow(pArgs);
+        break;
+    }
+}
+
+static void AdjustArgs(intptr_t* pArgs)
 {
     // The crosshair is fixed at 4:3 as well, where there is no widening to undo but the fov still is.
-    const bool bCrosshair = pArgs && nCrosshairDepth && fScreenHeight > 0.0f &&
-        (pArgs[0] == engine::nStretchPic || pArgs[0] == engine::nRotatedPic);
+    const bool bPicture = pArgs[0] == engine::nStretchPic || pArgs[0] == engine::nRotatedPic;
+    const bool bCrosshair = nCrosshairDepth && fScreenHeight > 0.0f && bPicture;
 
-    if (pArgs && bConsoleHud && bObjectives)
+    if (bConsoleHud && bObjectives)
         ConsoleObjectives(pArgs);
 
     if (bCrosshair)
         AdjustCrosshair(pArgs, pArgs[0] == engine::nRotatedPic);
-    else if (pArgs && IsWide())
-    {
-        auto* pFloat = reinterpret_cast<float*>(pArgs);
+    else if (IsWide())
+        AdjustWide(pArgs);
+    else if (bConsoleHud && pArgs[0] == engine::nMessageWindow)
+        ConsoleMessageWindow(pArgs);
 
-        switch (pArgs[0])
-        {
-        case engine::nStretchPic:
-        case engine::nRotatedPic:
-            if (nHudDepth || IsFullWidth(pFloat[1], pFloat[3]))
-                AdjustRect(&pFloat[1], &pFloat[3]);
-            break;
-        case engine::nRotatedQuad:
-            if (nHudDepth)
-                AdjustQuad(reinterpret_cast<float*>(pArgs[1]));
-            break;
-        case engine::nDrawText:
-            // A centred element draws label and value apart, anchoring each would pull them apart.
-            if (nHudDepth && !(pElement && pElement[5] == 1 && pElement[1] == 320))
-                AdjustText(pArgs);
-            break;
-        case engine::nMessageWindow:
-            if (bConsoleHud)
-            {
-                pArgs[1] = nConsoleMessageX;
-                pArgs[2] -= nConsoleMessageRaise;
-            }
-            AdjustWindow(pArgs);
-            break;
-        case engine::nBoldWindow:
-        case engine::nMiniConsole:
-            AdjustWindow(pArgs);
-            break;
-        }
-    }
-    else if (pArgs && bConsoleHud && pArgs[0] == engine::nMessageWindow)
-    {
-        pArgs[1] = nConsoleMessageX;
-        pArgs[2] -= nConsoleMessageRaise;
-    }
-
-    if (pArgs && bConsoleHud && pArgs[0] == engine::nSubtitleWindow)
+    if (bConsoleHud && pArgs[0] == engine::nSubtitleWindow)
     {
         pArgs[1] = nConsoleSubtitleX;
         pArgs[2] = nConsoleSubtitleY;
     }
 
-    if (pArgs && bConsoleHud && bHudElements && pArgs[0] == engine::nDrawText)
+    if (bConsoleHud && bHudElements && pArgs[0] == engine::nDrawText)
         reinterpret_cast<float*>(pArgs)[2] -= fConsoleElementRaise;
+}
 
-    const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
-
-    if (pArgs && pArgs[0] == engine::nTextWidth)
+static void LatchResult(const intptr_t* pArgs, intptr_t nResult)
+{
+    if (pArgs[0] == engine::nTextWidth)
     {
         nMeasuredText = pArgs[1];
         nMeasuredWidth = nResult;
     }
 
     // cgame asks for glconfig in CG_Init, ahead of anything it draws and again after a vid_restart.
-    if (pArgs && pArgs[0] == engine::nGetGlconfig && pArgs[1])
+    if (pArgs[0] == engine::nGetGlconfig && pArgs[1])
     {
         const auto nConfig = static_cast<uintptr_t>(pArgs[1]);
-        SetScreen(static_cast<float>(*reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigWidth)),
-            static_cast<float>(*reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigHeight)));
+        const auto nWidth = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigWidth);
+        const auto nHeight = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigHeight);
+        SetScreen(static_cast<float>(nWidth), static_cast<float>(nHeight));
     }
+}
+
+static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
+{
+    if (pArgs)
+        AdjustArgs(pArgs);
+
+    const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
+
+    if (pArgs)
+        LatchResult(pArgs, nResult);
 
     return nResult;
 }
@@ -923,38 +999,128 @@ static void UiStretchPic_Hook(SafetyHookContext& ctx)
 {
     const auto* pPic = reinterpret_cast<float*>(ctx.esp);
 
-    if (!IsWide() || pPic[0] > 1.0f || pPic[1] > 1.0f || pPic[2] < fScreenWidth - 1.0f || pPic[3] < fScreenHeight - 1.0f)
+    const bool bFromCorner = pPic[0] <= 1.0f && pPic[1] <= 1.0f;
+    const bool bFullScreen = pPic[2] >= fScreenWidth - 1.0f && pPic[3] >= fScreenHeight - 1.0f;
+    if (!IsWide() || !bFromCorner || !bFullScreen)
         return;
 
     intptr_t aArgs[] = { engine::nRegisterShader, reinterpret_cast<intptr_t>("black"), 5 };
     FillSides(CgameSyscallHook.ccall<intptr_t>(aArgs));
 }
 
+// Hooks in the reloaded dlls are abandoned rather than destroyed, see above.
+static SafetyHookMid* NewMidHook(uintptr_t nAddress, safetyhook::MidHookFn fn)
+{
+    return new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nAddress), fn));
+}
+
+template<class T>
+static SafetyHookInline* NewInlineHook(uintptr_t nAddress, T fn)
+{
+    return new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nAddress), fn));
+}
+
+static bool EngineReady()
+{
+    if (!Matches(g.nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)))
+        return false;
+    return Matches(g.nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall));
+}
+
 static void InstallHooks()
 {
-    if (!WaitUntil([]() { return Matches(g.nSetGL2DOrtho, engine::bSetGL2DOrtho, sizeof(engine::bSetGL2DOrtho)) &&
-        Matches(g.nCgameSyscall, engine::bCgameSyscall, sizeof(engine::bCgameSyscall)); }))
+    if (!WaitUntil(EngineReady))
         return LogWarn("Hud: RB_SetGL2D or CL_CgameSystemCalls never appeared");
 
     SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSetGL2DOrtho), SetGL2D_Hook);
     CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCgameSyscall), CgameSyscall_Hook);
 
     if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
-        pBlurDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nBlurDraw), BlurDraw_Hook));
+        pBlurDrawHook = NewMidHook(g.nBlurDraw, BlurDraw_Hook);
     else
         LogWarn("Hud: shellshock blur draw not found");
 
     if (Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
-        pRestoreLineHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nRestoreLine), RestoreLine_Hook));
+        pRestoreLineHook = NewMidHook(g.nRestoreLine, RestoreLine_Hook);
     else
         LogWarn("Hud: message restore not found");
 
     if (Matches(g.nUiStretchPic - 3, engine::bUiStretchPic, sizeof(engine::bUiStretchPic)))
-        pUiStretchPicHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(g.nUiStretchPic), UiStretchPic_Hook));
+        pUiStretchPicHook = NewMidHook(g.nUiStretchPic, UiStretchPic_Hook);
     else
         LogWarn("Hud: ui picture draw not found");
 
     LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
+}
+
+static bool CgameMatches(uintptr_t nBase)
+{
+    if (!Matches(nBase + g.nMenuPaintAll + engine::nMenuPaintAllCheck, g.bMenuPaintAll, sizeof(g.bMenuPaintAll)))
+        return false;
+    if (!Matches(nBase + g.nHudElements + engine::nHudElementsCheck, engine::bHudElements, sizeof(engine::bHudElements)))
+        return false;
+    if (!Matches(nBase + g.nObjectivesBegin, engine::bObjectivesBegin, sizeof(engine::bObjectivesBegin)))
+        return false;
+    if (!Matches(nBase + g.nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)))
+        return false;
+    if (!Matches(nBase + g.nCrosshairBegin, engine::bCrosshairBegin, sizeof(engine::bCrosshairBegin)))
+        return false;
+    if (!Matches(nBase + g.nCrosshairEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)))
+        return false;
+    return Matches(nBase + g.nMenuUpdatePosition, g.bMenuUpdatePosition, sizeof(g.bMenuUpdatePosition));
+}
+
+// cgame is reloaded per map and per vid_restart, each time at a new base.
+static void HookCgame()
+{
+    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
+    if (!nBase)
+        return LogWarn("Hud: cgame not loaded");
+
+    if (!CgameMatches(nBase))
+        return LogWarn("Hud: cgame signatures not found");
+
+    nCgameBase = nBase;
+
+    if (Matches(nBase + g.nScopeOverlay, g.bScopeOverlay, sizeof(g.bScopeOverlay)))
+        pScopeOverlayHook = NewMidHook(nBase + g.nScopeOverlay, ScopeOverlay_Hook);
+    else
+        LogWarn("Hud: scope overlay not found");
+
+    if (Matches(nBase + g.nElementDraw, engine::bElementDraw, sizeof(engine::bElementDraw)))
+        pElementDrawHook = NewMidHook(nBase + g.nElementDraw, ElementDraw_Hook);
+    else
+        LogWarn("Hud: element draw not found");
+
+    nHudDepth = 0;
+    nCrosshairDepth = 0;
+    bObjectives = false;
+    pElement = nullptr;
+
+    pMenuPaintHook = NewInlineHook(nBase + g.nMenuPaintAll, MenuPaint_Hook);
+    pHudElementsHook = NewInlineHook(nBase + g.nHudElements, HudElements_Hook);
+    pObjectivesBeginHook = NewMidHook(nBase + g.nObjectivesBegin, HudBegin_Hook);
+    pObjectivesEndHook = NewMidHook(nBase + g.nObjectivesEnd, HudEnd_Hook);
+    pCrosshairBeginHook = NewMidHook(nBase + g.nCrosshairBegin, CrosshairBegin_Hook);
+    pCrosshairEndHook = NewMidHook(nBase + g.nCrosshairEnd, CrosshairEnd_Hook);
+
+    LogInfo("Hud: cgame hooks {} {} {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(),
+        pHudElementsHook->enabled(), pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled(),
+        pCrosshairBeginHook->enabled(), pCrosshairEndHook->enabled(), nBase, bConsoleHud);
+}
+
+// The ui dll is unloaded and reloaded at a new base over and over, so this hook is abandoned rather
+// than destroyed, same as the cgame ones.
+static void HookUi()
+{
+    const auto hUi = GetModuleHandleW(UiDll());
+    const auto pMain = hUi ? GetProcAddress(hUi, "vmMain") : nullptr;
+
+    if (!pMain)
+        return LogWarn("Hud: ui vmMain not found");
+
+    pUiMainHook = NewMidHook(reinterpret_cast<uintptr_t>(pMain), UiMain_Hook);
+    LogInfo("Hud: ui mouse hook {}", pUiMainHook->enabled());
 }
 
 class HudFixes
@@ -970,71 +1136,8 @@ public:
             if (const auto pSwap = GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "SwapBuffers"))
                 SwapBuffersHook = safetyhook::create_inline(reinterpret_cast<void*>(pSwap), SwapBuffers_Hook);
 
-            // cgame is reloaded per map and per vid_restart, each time at a new base.
-            CallbackHandler::RegisterCallback(CgameDll(), []()
-            {
-                const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
-                if (!nBase)
-                    return LogWarn("Hud: cgame not loaded");
-
-                const auto nMenus = nBase + g.nMenuPaintAll;
-                const auto nElements = nBase + g.nHudElements;
-                const auto nObjectivesBegin = nBase + g.nObjectivesBegin;
-                const auto nObjectivesEnd = nBase + g.nObjectivesEnd;
-                const auto nBegin = nBase + g.nCrosshairBegin;
-                const auto nEnd = nBase + g.nCrosshairEnd;
-
-                if (!Matches(nMenus + engine::nMenuPaintAllCheck, g.bMenuPaintAll, sizeof(g.bMenuPaintAll)) ||
-                    !Matches(nElements + engine::nHudElementsCheck, engine::bHudElements, sizeof(engine::bHudElements)) ||
-                    !Matches(nObjectivesBegin, engine::bObjectivesBegin, sizeof(engine::bObjectivesBegin)) ||
-                    !Matches(nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)) ||
-                    !Matches(nBegin, engine::bCrosshairBegin, sizeof(engine::bCrosshairBegin)) ||
-                    !Matches(nEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)) ||
-                    !Matches(nBase + g.nMenuUpdatePosition, g.bMenuUpdatePosition, sizeof(g.bMenuUpdatePosition)))
-                    return LogWarn("Hud: cgame signatures not found");
-
-                nCgameBase = nBase;
-
-                if (Matches(nBase + g.nScopeOverlay, g.bScopeOverlay, sizeof(g.bScopeOverlay)))
-                    pScopeOverlayHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBase + g.nScopeOverlay), ScopeOverlay_Hook));
-                else
-                    LogWarn("Hud: scope overlay not found");
-
-                if (Matches(nBase + g.nElementDraw, engine::bElementDraw, sizeof(engine::bElementDraw)))
-                    pElementDrawHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBase + g.nElementDraw), ElementDraw_Hook));
-                else
-                    LogWarn("Hud: element draw not found");
-
-                nHudDepth = 0;
-                nCrosshairDepth = 0;
-                bObjectives = false;
-                pElement = nullptr;
-
-                pMenuPaintHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nMenus), MenuPaint_Hook));
-                pHudElementsHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nElements), HudElements_Hook));
-                pObjectivesBeginHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nObjectivesBegin), HudBegin_Hook));
-                pObjectivesEndHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nObjectivesEnd), HudEnd_Hook));
-                pCrosshairBeginHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nBegin), CrosshairBegin_Hook));
-                pCrosshairEndHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nEnd), CrosshairEnd_Hook));
-
-                LogInfo("Hud: cgame hooks {} {} {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(), pHudElementsHook->enabled(),
-                    pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled(), pCrosshairBeginHook->enabled(),
-                    pCrosshairEndHook->enabled(), nBase, bConsoleHud);
-            });
-
-            // The ui dll is unloaded and reloaded at a new base over and over, so this hook is
-            // abandoned rather than destroyed, same as the cgame ones.
-            CallbackHandler::RegisterCallback(UiDll(), []()
-            {
-                const auto hUi = GetModuleHandleW(UiDll());
-                const auto pMain = hUi ? GetProcAddress(hUi, "vmMain") : nullptr;
-
-                if (!pMain)
-                    return LogWarn("Hud: ui vmMain not found");
-
-                pUiMainHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(pMain), UiMain_Hook));
-                LogInfo("Hud: ui mouse hook {}", pUiMainHook->enabled());
-            });
+            CallbackHandler::RegisterCallback(CgameDll(), HookCgame);
+            CallbackHandler::RegisterCallback(UiDll(), HookUi);
         };
     }
 } HudFixes;

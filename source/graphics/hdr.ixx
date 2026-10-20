@@ -36,7 +36,8 @@ static LONG WINAPI ChangeDisplaySettingsA_Hook(DEVMODEA* pMode, DWORD nFlags)
     else if ((nFlags & CDS_FULLSCREEN) && MatchesDesktop(pMode))
     {
         if (!bSkipped)
-            LogInfo("HDR: {}x{} is the desktop mode, display mode change skipped", pMode->dmPelsWidth, pMode->dmPelsHeight);
+            LogInfo("HDR: {}x{} is the desktop mode, display mode change skipped", pMode->dmPelsWidth,
+                pMode->dmPelsHeight);
         bSkipped = true;
         return DISP_CHANGE_SUCCESSFUL;
     }

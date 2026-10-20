@@ -24,7 +24,11 @@ static const auto& g = ForGame(kBase, kUO);
 
 static void RedirectStanceCommands()
 {
-    if (!WaitUntil([]() { return Matches(g.nGoCrouch, g.bSig, sizeof(g.bSig)) && Matches(g.nGoProne, g.bSig, sizeof(g.bSig)); }))
+    const auto Ready = []()
+    {
+        return Matches(g.nGoCrouch, g.bSig, sizeof(g.bSig)) && Matches(g.nGoProne, g.bSig, sizeof(g.bSig));
+    };
+    if (!WaitUntil(Ready))
         return;
 
     injector::MakeJMP(g.nGoCrouch, g.nToggleCrouch, true);

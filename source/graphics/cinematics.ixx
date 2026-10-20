@@ -20,6 +20,12 @@ static constexpr GameAddresses kUO{ 0x00411602, { 0x83, 0xF8, 0x02, 0x0F, 0x84 }
 
 static const auto& g = ForGame(kBase, kUO);
 
+static void PatchSideClear()
+{
+    if (WaitForCode(g.nSideClear, g.bCheck))
+        injector::WriteMemoryRaw(g.nSideClear, (void*)"\xD1\xE8\x48", 3, true);
+}
+
 class Cinematics
 {
 public:
@@ -27,7 +33,7 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
-            std::thread([]() { if (WaitForCode(g.nSideClear, g.bCheck)) injector::WriteMemoryRaw(g.nSideClear, (void*)"\xD1\xE8\x48", 3, true); }).detach();
+            std::thread(PatchSideClear).detach();
         };
     }
 } Cinematics;

@@ -135,7 +135,8 @@ static bool Load()
     glBindFramebuffer = Get<fnBind>("glBindFramebuffer", "glBindFramebufferEXT");
     glBindRenderbuffer = Get<fnBind>("glBindRenderbuffer", "glBindRenderbufferEXT");
     glRenderbufferStorage = Get<fnStorage>("glRenderbufferStorage", "glRenderbufferStorageEXT");
-    glRenderbufferStorageMultisample = Get<fnStorageMS>("glRenderbufferStorageMultisample", "glRenderbufferStorageMultisampleEXT");
+    glRenderbufferStorageMultisample =
+        Get<fnStorageMS>("glRenderbufferStorageMultisample", "glRenderbufferStorageMultisampleEXT");
     glFramebufferRenderbuffer = Get<fnAttach>("glFramebufferRenderbuffer", "glFramebufferRenderbufferEXT");
     glCheckFramebufferStatus = Get<fnCheck>("glCheckFramebufferStatus", "glCheckFramebufferStatusEXT");
     glBlitFramebuffer = Get<fnBlit>("glBlitFramebuffer", "glBlitFramebufferEXT");
@@ -145,16 +146,18 @@ static bool Load()
         glCheckFramebufferStatus && glBlitFramebuffer;
 }
 
+static void Forget()
+{
+    nFrame = nResolveFrame = nColor = nDepth = nResolveColor = 0;
+    bActive = false;
+    bBound = false;
+}
+
 static void Destroy()
 {
     // vid_restart takes the context and everything in it, so the names are dropped rather than deleted.
     if (hContext != wglGetCurrentContext())
-    {
-        nFrame = nResolveFrame = nColor = nDepth = nResolveColor = 0;
-        bActive = false;
-        bBound = false;
-        return;
-    }
+        return Forget();
 
     if (glDeleteFramebuffers && nFrame)
         glDeleteFramebuffers(1, &nFrame);
@@ -167,9 +170,7 @@ static void Destroy()
     if (glDeleteRenderbuffers && nResolveColor)
         glDeleteRenderbuffers(1, &nResolveColor);
 
-    nFrame = nResolveFrame = nColor = nDepth = nResolveColor = 0;
-    bActive = false;
-    bBound = false;
+    Forget();
 }
 
 static bool Build(int32_t nX, int32_t nY)
@@ -195,7 +196,8 @@ static bool Build(int32_t nX, int32_t nY)
         else
             glRenderbufferStorage(nRenderbuffer, nFormat, nX, nY);
 
-        glFramebufferRenderbuffer(nFramebuffer, nFormat == nRGBA8 ? nColorAttachment0 : nDepthStencilAttach, nRenderbuffer, *pName);
+        const auto nAttachment = nFormat == nRGBA8 ? nColorAttachment0 : nDepthStencilAttach;
+        glFramebufferRenderbuffer(nFramebuffer, nAttachment, nRenderbuffer, *pName);
     }
 
     auto bOk = glCheckFramebufferStatus(nFramebuffer) == nFramebufferComplete;
@@ -235,6 +237,35 @@ static void Bind()
     bBound = true;
 }
 
+struct Fit
+{
+    int32_t nX;
+    int32_t nY;
+    int32_t nW;
+    int32_t nH;
+    bool bBars;
+};
+
+// The frame keeps its own shape inside the window, the rest is bars.
+static Fit FitToWindow(int32_t nWindowW, int32_t nWindowH)
+{
+    Fit fit{ 0, 0, nWindowW, nWindowH, false };
+    const auto nFrameCross = static_cast<int64_t>(nRenderX) * nWindowH;
+    const auto nWindowCross = static_cast<int64_t>(nWindowW) * nRenderY;
+    fit.bBars = nFrameCross != nWindowCross;
+    if (!fit.bBars)
+        return fit;
+
+    if (nFrameCross > nWindowCross)
+        fit.nH = (std::max)(1, static_cast<int32_t>((nWindowCross + nRenderX / 2) / nRenderX));
+    else
+        fit.nW = (std::max)(1, static_cast<int32_t>((nFrameCross + nRenderY / 2) / nRenderY));
+
+    fit.nX = (nWindowW - fit.nW) / 2;
+    fit.nY = (nWindowH - fit.nH) / 2;
+    return fit;
+}
+
 static void Present()
 {
     if (!bActive)
@@ -246,20 +277,7 @@ static void Present()
     if (!GetClientRect(WindowFromDC(wglGetCurrentDC()), &rc) || rc.right <= 0 || rc.bottom <= 0)
         return;
 
-    // The frame keeps its own shape inside the window, the rest is bars.
-    auto nFitX = 0, nFitY = 0, nFitW = static_cast<int32_t>(rc.right), nFitH = static_cast<int32_t>(rc.bottom);
-    const auto bBars = static_cast<int64_t>(nRenderX) * nFitH != static_cast<int64_t>(nFitW) * nRenderY;
-
-    if (bBars)
-    {
-        if (static_cast<int64_t>(nRenderX) * nFitH > static_cast<int64_t>(nFitW) * nRenderY)
-            nFitH = (std::max)(1, static_cast<int32_t>((static_cast<int64_t>(nFitW) * nRenderY + nRenderX / 2) / nRenderX));
-        else
-            nFitW = (std::max)(1, static_cast<int32_t>((static_cast<int64_t>(nFitH) * nRenderX + nRenderY / 2) / nRenderY));
-
-        nFitX = (static_cast<int32_t>(rc.right) - nFitW) / 2;
-        nFitY = (static_cast<int32_t>(rc.bottom) - nFitH) / 2;
-    }
+    const auto fit = FitToWindow(static_cast<int32_t>(rc.right), static_cast<int32_t>(rc.bottom));
 
     const auto bScissor = glIsEnabled(GL_SCISSOR_TEST);
     if (bScissor)
@@ -275,14 +293,16 @@ static void Present()
     glBindFramebuffer(nReadFramebuffer, nSamples > 1 ? nResolveFrame : nFrame);
     glBindFramebuffer(nDrawFramebuffer, 0);
 
-    if (bBars)
+    if (fit.bBars)
     {
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
-    glBlitFramebuffer(0, 0, nRenderX, nRenderY, nFitX, nFitY, nFitX + nFitW, nFitY + nFitH,
-        GL_COLOR_BUFFER_BIT, nWantFilter == 0 ? GL_NEAREST : GL_LINEAR);
+    const GLenum nFilter = nWantFilter == 0 ? GL_NEAREST : GL_LINEAR;
+    const auto nRight = fit.nX + fit.nW;
+    const auto nTop = fit.nY + fit.nH;
+    glBlitFramebuffer(0, 0, nRenderX, nRenderY, fit.nX, fit.nY, nRight, nTop, GL_COLOR_BUFFER_BIT, nFilter);
 
     glBindFramebuffer(nFramebuffer, 0);
 
@@ -356,9 +376,11 @@ static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
     return nResult;
 }
 
-static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_t nHeight, int32_t nColorBits, int32_t nFullscreen)
+static int32_t __cdecl CreateWindow_Hook(void* hInstance, int32_t nWidth, int32_t nHeight, int32_t nColorBits,
+    int32_t nFullscreen)
 {
-    return Setup(CreateWindowHook.ccall<int32_t>(hInstance, nWidth, nHeight, nColorBits, nFullscreen), nWidth, nHeight);
+    const auto nResult = CreateWindowHook.ccall<int32_t>(hInstance, nWidth, nHeight, nColorBits, nFullscreen);
+    return Setup(nResult, nWidth, nHeight);
 }
 
 static uintptr_t nCreateWindowTrampoline = 0;
@@ -404,12 +426,21 @@ static void __cdecl EndFrame_Hook()
     Bind();
 }
 
+static bool EngineReady()
+{
+    if (!Matches(g.nCreateWindow, g.bCreateWindow, sizeof(g.bCreateWindow)))
+        return false;
+    return Matches(g.nEndFrame, g.bEndFrame, sizeof(g.bEndFrame));
+}
+
 static void HookEngine()
 {
-    if (!WaitUntil([]() { return Matches(g.nCreateWindow, g.bCreateWindow, sizeof(g.bCreateWindow)) && Matches(g.nEndFrame, g.bEndFrame, sizeof(g.bEndFrame)); }))
+    if (!WaitUntil(EngineReady))
         return LogWarn("InternalRes: the engine's window and frame code was not found, internal resolution is off");
 
-    const auto pHook = IsUnitedOffensive() ? reinterpret_cast<void*>(&CreateWindowUO_Hook) : reinterpret_cast<void*>(&CreateWindow_Hook);
+    const auto pBaseHook = reinterpret_cast<void*>(&CreateWindow_Hook);
+    const auto pUOHook = reinterpret_cast<void*>(&CreateWindowUO_Hook);
+    const auto pHook = IsUnitedOffensive() ? pUOHook : pBaseHook;
     CreateWindowHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCreateWindow), pHook);
     nCreateWindowTrampoline = reinterpret_cast<uintptr_t>(CreateWindowHook.original<void*>());
     EndFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nEndFrame), EndFrame_Hook);

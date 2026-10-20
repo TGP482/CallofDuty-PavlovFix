@@ -47,7 +47,8 @@ public:
                 if (!Matches(nDraw, cgame::bDrawDamageDirection, sizeof(cgame::bDrawDamageDirection)))
                     return LogWarn("HitIndicator: CG_DrawDamageDirection not found");
 
-                pDrawHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nDraw), DrawDamageDirection_Hook));
+                const auto pDraw = reinterpret_cast<void*>(nDraw);
+                pDrawHook = new SafetyHookInline(safetyhook::create_inline(pDraw, DrawDamageDirection_Hook));
                 LogInfo("HitIndicator: {}, hook {}", bHitIndicator ? "shown" : "hidden", pDrawHook->enabled());
             });
         };

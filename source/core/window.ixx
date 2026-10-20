@@ -33,7 +33,8 @@ static void CreateWindow_Hook(SafetyHookContext& ctx)
 {
     ctx.eax &= ~WS_EX_TOPMOST;
 
-    LogInfo("Window: {}x{} at {},{} style {:08X} exstyle {:08X}", (int32_t)ctx.ebx, (int32_t)ctx.ebp, (int32_t)ctx.esi, (int32_t)ctx.edi, ctx.edx, ctx.eax);
+    LogInfo("Window: {}x{} at {},{} style {:08X} exstyle {:08X}", (int32_t)ctx.ebx, (int32_t)ctx.ebp,
+        (int32_t)ctx.esi, (int32_t)ctx.edi, ctx.edx, ctx.eax);
 }
 
 static void HookEngine()
@@ -44,7 +45,8 @@ static void HookEngine()
     if (WaitForCode(g.nCreateWindow, bCreateWindow))
         CreateWindowHook = safetyhook::create_mid(g.nCreateWindow, CreateWindow_Hook);
 
-    LogInfo("Window: alt tab {} create hook {}", *reinterpret_cast<uint8_t*>(g.nDisableAltTab) == 0xC3, CreateWindowHook.enabled());
+    const bool bAltTabOff = *reinterpret_cast<uint8_t*>(g.nDisableAltTab) == 0xC3;
+    LogInfo("Window: alt tab {} create hook {}", bAltTabOff, CreateWindowHook.enabled());
 }
 
 class Window

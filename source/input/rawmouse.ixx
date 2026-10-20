@@ -56,8 +56,9 @@ static LRESULT CALLBACK WndProc(HWND hWindow, UINT nMessage, WPARAM wParam, LPAR
         RAWINPUT input{};
         UINT nSize = sizeof(input);
 
-        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &input, &nSize, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1)
-            && input.header.dwType == RIM_TYPEMOUSE)
+        const auto hInput = reinterpret_cast<HRAWINPUT>(lParam);
+        const auto nRead = GetRawInputData(hInput, RID_INPUT, &input, &nSize, sizeof(RAWINPUTHEADER));
+        if (nRead != static_cast<UINT>(-1) && input.header.dwType == RIM_TYPEMOUSE)
         {
             if ((input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
             {
@@ -101,7 +102,9 @@ static void InputThread()
 // edges while the game holds it; only the deltas change source.
 static void __cdecl MouseMove_Hook()
 {
-    SetCursorPos(*reinterpret_cast<int32_t*>(mouse::g.nWindowCentreX), *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreY));
+    const auto nCentreX = *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreX);
+    const auto nCentreY = *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreY);
+    SetCursorPos(nCentreX, nCentreY);
 
     const auto nX = nAccumX.exchange(0);
     const auto nY = nAccumY.exchange(0);

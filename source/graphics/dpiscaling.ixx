@@ -52,10 +52,17 @@ static constexpr int32_t nExecInsert = 1;
 
 static SafetyHookMid ComInitEndHook{};
 
+using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
+
+static void ComInitEnd_Hook(SafetyHookContext&)
+{
+    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, "vid_restart");
+}
+
 static void HookComInit()
 {
     if (WaitForCode(g.nComInitEnd, g.bCheck))
-        ComInitEndHook = safetyhook::create_mid(g.nComInitEnd, [](SafetyHookContext&) { reinterpret_cast<void(__cdecl*)(int32_t, const char*)>(g.nCbufExecuteText)(nExecInsert, "vid_restart"); });
+        ComInitEndHook = safetyhook::create_mid(g.nComInitEnd, ComInitEnd_Hook);
 }
 
 class DPIScaling

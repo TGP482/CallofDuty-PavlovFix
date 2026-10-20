@@ -52,14 +52,16 @@ static LRESULT CALLBACK KeyProc(int nCode, WPARAM wParam, LPARAM lParam)
         if (IsForeground())
             SetPadActive(false);
 
-        if (pKey->vkCode == VK_F4 && ((pKey->flags & LLKHF_ALTDOWN) || (GetAsyncKeyState(VK_MENU) & 0x8000)) && IsForeground())
+        const bool bAlt = (pKey->flags & LLKHF_ALTDOWN) || (GetAsyncKeyState(VK_MENU) & 0x8000);
+        if (pKey->vkCode == VK_F4 && bAlt && IsForeground())
         {
             bQuitPending = true;
             return 1;
         }
     }
 
-    // Quitting inside the callback lets Windows hand the key to the next window, Steam included, so it waits for F4 to come up.
+    // Quitting inside the callback lets Windows hand the key to the next window, Steam included, so it
+    // waits for F4 to come up.
     if (nCode == HC_ACTION && (wParam == WM_SYSKEYUP || wParam == WM_KEYUP) && bQuitPending &&
         reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam)->vkCode == VK_F4)
     {

@@ -11,7 +11,8 @@ import common;
 import settings;
 import logging;
 
-// com_maxfps cvar, +20h integer. Com_Frame waits whole milliseconds (144 gives 166), so it is zeroed and QPC limits instead.
+// com_maxfps cvar, +20h integer. Com_Frame waits whole milliseconds (144 gives 166), so it is zeroed
+// and QPC limits instead.
 // WinMain's call into Com_Frame is the hook site.
 struct GameAddresses
 {

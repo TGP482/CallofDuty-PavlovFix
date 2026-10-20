@@ -80,7 +80,8 @@ static void BuildModes()
         const auto nWidth = static_cast<int32_t>(mode.dmPelsWidth);
         const auto nHeight = static_cast<int32_t>(mode.dmPelsHeight);
 
-        if (std::none_of(Modes.begin(), Modes.end(), [&](const VideoMode& m) { return m.nWidth == nWidth && m.nHeight == nHeight; }))
+        const auto SameSize = [&](const VideoMode& m) { return m.nWidth == nWidth && m.nHeight == nHeight; };
+        if (std::none_of(Modes.begin(), Modes.end(), SameSize))
             Modes.push_back({ nWidth, nHeight, std::format("{}x{}", nWidth, nHeight) });
     }
 
@@ -101,7 +102,8 @@ static size_t IndexForSize(int32_t nWidth, int32_t nHeight)
 
     for (size_t i = 0; i < Modes.size(); ++i)
     {
-        const auto nDiff = std::llabs(static_cast<int64_t>(Modes[i].nWidth) * Modes[i].nHeight - static_cast<int64_t>(nWidth) * nHeight);
+        const auto nModeArea = static_cast<int64_t>(Modes[i].nWidth) * Modes[i].nHeight;
+        const auto nDiff = std::llabs(nModeArea - static_cast<int64_t>(nWidth) * nHeight);
         if (nDiff < nBestDiff)
         {
             nBestDiff = nDiff;
@@ -127,7 +129,8 @@ static void SyncMenuIndex()
 // Apply: the list holds our own indices, so r_mode becomes the custom mode instead.
 static void ApplySelected()
 {
-    const auto nIndex = static_cast<size_t>(std::clamp(static_cast<int32_t>(Cvar_VariableValue("ui_r_mode")), 0, static_cast<int32_t>(Modes.size()) - 1));
+    const auto nSelected = static_cast<int32_t>(Cvar_VariableValue("ui_r_mode"));
+    const auto nIndex = static_cast<size_t>(std::clamp(nSelected, 0, static_cast<int32_t>(Modes.size()) - 1));
     const auto& mode = Modes[nIndex];
 
     Cvar_Set("r_mode", "-1");
@@ -140,7 +143,8 @@ static void __cdecl CmdExecuteText_Hook(int32_t nWhen, const char* szText)
 {
     char szCommand[16]{}, szDst[16]{}, szSrc[16]{};
 
-    if (szText && !Modes.empty() && sscanf(szText, "%15s %15s %15s", szCommand, szDst, szSrc) == 3 && strcmp(szCommand, "setfromcvar") == 0)
+    const bool bParsed = szText && !Modes.empty() && sscanf(szText, "%15s %15s %15s", szCommand, szDst, szSrc) == 3;
+    if (bParsed && strcmp(szCommand, "setfromcvar") == 0)
     {
         if (strcmp(szDst, "r_mode") == 0 && strcmp(szSrc, "ui_r_mode") == 0)
             return ApplySelected();
@@ -195,8 +199,10 @@ static void HookUI()
     Cvar_Set = reinterpret_cast<fnCvarSet>(nBase + g.nCvarSet);
     Cvar_VariableValue = reinterpret_cast<fnCvarVariableValue>(nBase + g.nCvarVariableValue);
 
-    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList), ItemParseCvarFloatList_Hook));
-    pExecuteTextHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nBase + g.nCmdExecuteText), CmdExecuteText_Hook));
+    const auto pItemParse = reinterpret_cast<void*>(nBase + g.nItemParseCvarFloatList);
+    const auto pExecuteText = reinterpret_cast<void*>(nBase + g.nCmdExecuteText);
+    pItemParseHook = new SafetyHookInline(safetyhook::create_inline(pItemParse, ItemParseCvarFloatList_Hook));
+    pExecuteTextHook = new SafetyHookInline(safetyhook::create_inline(pExecuteText, CmdExecuteText_Hook));
 }
 
 // No config means a fresh install, where the game would otherwise come up at its default mode.

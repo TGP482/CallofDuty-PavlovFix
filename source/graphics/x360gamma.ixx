@@ -79,7 +79,12 @@ static bool Build()
     }
 
     nProgram = glCreateProgram();
-    for (const auto& [nType, szSource] : { std::pair{ nVertexShader, szVertex }, std::pair{ nFragmentShader, szFragment } })
+    const std::pair<GLenum, const char*> aStages[] =
+    {
+        { nVertexShader, szVertex },
+        { nFragmentShader, szFragment },
+    };
+    for (const auto& [nType, szSource] : aStages)
     {
         const auto nShader = glCreateShader(nType);
         const char* p = szSource;

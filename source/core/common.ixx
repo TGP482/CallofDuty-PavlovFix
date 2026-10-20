@@ -22,7 +22,8 @@ public:
         void executeAll() const
         {
             auto ordered = handlers;
-            std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            const auto ByPriority = [](const auto& a, const auto& b) { return a.first < b.first; };
+            std::stable_sort(ordered.begin(), ordered.end(), ByPriority);
             for (auto& handler : ordered)
                 handler.second();
         }
@@ -66,7 +67,10 @@ export void AppendCommandLineSwitch(std::string_view switches)
     text += switches;
 
     static std::once_flag flag;
-    std::call_once(flag, []() { GetCommandLineAHook = safetyhook::create_inline(&GetCommandLineA, GetCommandLineA_Hook); });
+    std::call_once(flag, []()
+    {
+        GetCommandLineAHook = safetyhook::create_inline(&GetCommandLineA, GetCommandLineA_Hook);
+    });
 }
 
 export template<class T = std::filesystem::path>
@@ -120,7 +124,8 @@ export template<class T = std::filesystem::path>
 T GetThisModulePath()
 {
     HMODULE hm = NULL;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&PavlovFix::onInitEvent, &hm);
+    constexpr DWORD nFlags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    GetModuleHandleExW(nFlags, (LPCWSTR)&PavlovFix::onInitEvent, &hm);
     T r = GetModulePath<T>(hm);
     if constexpr (std::is_same_v<T, std::filesystem::path>)
         return r.parent_path();
@@ -206,8 +211,9 @@ export bool IsUALPresent()
 {
     for (const auto& entry : std::stacktrace::current())
     {
+        constexpr DWORD nFlags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
         HMODULE hModule = NULL;
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)entry.native_handle(), &hModule) &&
+        if (GetModuleHandleExA(nFlags, (LPCSTR)entry.native_handle(), &hModule) &&
             GetProcAddress(hModule, "IsUltimateASILoader"))
             return true;
     }
@@ -233,7 +239,10 @@ public:
 private:
     struct Comparator
     {
-        bool operator()(const std::wstring& s1, const std::wstring& s2) const { return _wcsicmp(s1.c_str(), s2.c_str()) < 0; }
+        bool operator()(const std::wstring& s1, const std::wstring& s2) const
+        {
+            return _wcsicmp(s1.c_str(), s2.c_str()) < 0;
+        }
     };
 
     // Several modules wait on the same dll.
@@ -261,7 +270,8 @@ private:
         ULONG SizeOfImage;
     };
 
-    static inline void CALLBACK LdrDllNotification(ULONG NotificationReason, LDR_DLL_LOADED_NOTIFICATION_DATA* NotificationData, PVOID)
+    static inline void CALLBACK LdrDllNotification(ULONG NotificationReason,
+        LDR_DLL_LOADED_NOTIFICATION_DATA* NotificationData, PVOID)
     {
         static constexpr auto LDR_DLL_NOTIFICATION_REASON_LOADED = 1;
         if (NotificationReason == LDR_DLL_NOTIFICATION_REASON_LOADED)
@@ -271,7 +281,8 @@ private:
     static inline void RegisterDllNotification()
     {
         static void* cookie = nullptr;
-        const auto LdrRegisterDllNotification = (_LdrRegisterDllNotification)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+        const auto pRegister = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+        const auto LdrRegisterDllNotification = (_LdrRegisterDllNotification)pRegister;
         if (LdrRegisterDllNotification && !cookie)
             LdrRegisterDllNotification(0, LdrDllNotification, 0, &cookie);
     }

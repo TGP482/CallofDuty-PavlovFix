@@ -44,7 +44,8 @@ static fnChoosePixelFormatARB ChooseARB()
     wc.lpszClassName = L"PavlovFixMSAA";
     RegisterClassW(&wc);
 
-    const auto hWnd = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, wc.hInstance, nullptr);
+    const auto hWnd = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
+        wc.hInstance, nullptr);
     const auto hDC = hWnd ? GetDC(hWnd) : nullptr;
     if (!hDC)
         return nullptr;
@@ -140,7 +141,9 @@ public:
             // An internal resolution renders into a framebuffer object, where the samples go instead.
             ApplyAndWatch([]()
             {
-                const auto bInternal = PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONX) > 0 && PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONY) > 0;
+                const auto nInternalX = PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONX);
+                const auto nInternalY = PavlovFixSettings.GetInt(PREF_INTERNALRESOLUTIONY);
+                const auto bInternal = nInternalX > 0 && nInternalY > 0;
                 nMSAA = bInternal ? 0 : PavlovFixSettings.GetInt(PREF_MSAA);
             });
 
