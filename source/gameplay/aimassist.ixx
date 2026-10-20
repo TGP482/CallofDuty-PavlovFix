@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <vector>
+#include <optional>
 
 export module aimassist;
 
@@ -56,7 +57,7 @@ namespace game
 
 // Everything United Offensive moved. Its gentity is eight bytes bigger than the base game's, so
 // most of the entity fields shift, and its globals sit at their own addresses.
-struct Offsets
+struct GameAddresses
 {
     uintptr_t nRefdef;
     uintptr_t nPlayerState;
@@ -78,21 +79,21 @@ struct Offsets
     size_t nSentientAlloc;
 };
 
-static constexpr Offsets BaseGame =
+static constexpr GameAddresses kBase
 {
     0x00125724, 0x0011E0B4, 0xA8,
     0x00401A50,
     0x0012FA80, 0x002DB238, 0x0E0, 0x108, 0x10C, 0x118, 0x129, 0x1D8, 0x60, 0x5C,
 };
 
-static constexpr Offsets UnitedOffensive =
+static constexpr GameAddresses kUO
 {
     0x00275EB0, 0x0026D9E4, 0xD0,
     0x00401B80,
     0x001549C0, 0x00107F18, 0x0E4, 0x10C, 0x110, 0x11C, 0x12D, 0x1E0, 0x64, 0x60,
 };
 
-static const Offsets* pOffsets = &BaseGame;
+static const auto& g = ForGame(kBase, kUO);
 
 // CoD2 defaults, in 640x480 virtual pixels for the regions and degrees per second elsewhere.
 static constexpr float fSlowdownWidth = 120.0f;
@@ -173,14 +174,41 @@ static bool IsVisible(const Vec3& vStart, const Vec3& vEnd)
         engine::nMaskSolid,
     };
 
-    reinterpret_cast<fnSystemCalls>(pOffsets->nSystemCalls)(const_cast<int32_t*>(aArgs));
+    reinterpret_cast<fnSystemCalls>(g.nSystemCalls)(const_cast<int32_t*>(aArgs));
     return aTrace[0] > 0.99f;
 }
 
-static bool InRegion(const Target& target, float fWidth, float fHeight, float fTanHalfX, float fTanHalfY)
+// The player's eye this frame, with the tangent of half the fov on each axis.
+struct View
 {
-    return std::fabs(target.fTanX) <= fWidth / 640.0f * fTanHalfX &&
-           std::fabs(target.fTanY) <= fHeight / 480.0f * fTanHalfY;
+    Vec3 vOrigin;
+    Vec3 vForward;
+    Vec3 vLeft;
+    Vec3 vUp;
+    float fTanHalfX;
+    float fTanHalfY;
+};
+
+static View ReadView(uintptr_t nRefdef)
+{
+    const auto pAxis = reinterpret_cast<Vec3*>(nRefdef + cgame::nRefdefAxis);
+    const auto fFovX = *reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovX);
+    const auto fFovY = *reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovY);
+
+    View view{};
+    view.vOrigin = *reinterpret_cast<Vec3*>(nRefdef + cgame::nRefdefOrigin);
+    view.vForward = pAxis[0];
+    view.vLeft = pAxis[1];
+    view.vUp = pAxis[2];
+    view.fTanHalfX = std::tan(fFovX * 0.5f * fPi / 180.0f);
+    view.fTanHalfY = std::tan(fFovY * 0.5f * fPi / 180.0f);
+    return view;
+}
+
+static bool InRegion(const Target& target, const View& view, float fWidth, float fHeight)
+{
+    return std::fabs(target.fTanX) <= fWidth / 640.0f * view.fTanHalfX &&
+           std::fabs(target.fTanY) <= fHeight / 480.0f * view.fTanHalfY;
 }
 
 static std::vector<Target> Targets;
@@ -190,116 +218,102 @@ static int32_t nTrackedEntity = -1;
 static Vec3 vTrackedPrevious{};
 static Vec3 vTrackedVelocity{};
 
-static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
+// The team hostile to the player's, 0 when there is none.
+static int32_t EnemyTeam(uintptr_t nEntities)
 {
-    Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
-
-    const auto nBase = CgameBase();
-    if (!bAimAssist || !nBase || fDelta <= 0.0f)
-    {
-        Result.fPitchScale = Result.fYawScale = 1.0f;
-        nSnapTarget = -1;
-        return;
-    }
-
-    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
-    const auto nRefdef = nBase + pOffsets->nRefdef;
-    const auto nPlayer = nBase + pOffsets->nPlayerState;
-
-    if (!nGame)
-        return;
-
-    const auto nEntities = nGame + pOffsets->nEntities;
-    const auto pPlayerSentient = *reinterpret_cast<uint8_t**>(nEntities + pOffsets->nEntitySentient);
+    const auto pPlayerSentient = *reinterpret_cast<uint8_t**>(nEntities + g.nEntitySentient);
     if (!pPlayerSentient)
-        return;
+        return 0;
 
     const auto nPlayerTeam = *reinterpret_cast<int32_t*>(pPlayerSentient + game::nSentientTeam);
     if (nPlayerTeam < 0 || nPlayerTeam >= static_cast<int32_t>(std::size(game::aEnemyOf)))
-        return;
+        return 0;
 
-    const auto nEnemyTeam = game::aEnemyOf[nPlayerTeam];
-    if (!nEnemyTeam)
-        return;
+    return game::aEnemyOf[nPlayerTeam];
+}
 
-    const auto vOrigin = *reinterpret_cast<Vec3*>(nRefdef + cgame::nRefdefOrigin);
-    const auto pAxis = reinterpret_cast<Vec3*>(nRefdef + cgame::nRefdefAxis);
-    const auto vForward = pAxis[0];
-    const auto vLeft = pAxis[1];
-    const auto vUp = pAxis[2];
+static bool IsLiveActor(const uint8_t* pEntity)
+{
+    const bool bInuse = *reinterpret_cast<const uint8_t*>(pEntity + g.nEntityInuse) != 0;
+    const bool bTakesDamage = *reinterpret_cast<const uint8_t*>(pEntity + g.nEntityTakeDamage) != 0;
+    const bool bActor = *reinterpret_cast<const uint8_t*>(pEntity + game::nEntityType) == game::nTypeActor;
+    const bool bAlive = *reinterpret_cast<const int32_t*>(pEntity + g.nEntityHealth) > 0;
+    return bInuse && bTakesDamage && bActor && bAlive;
+}
 
-    const auto fTanHalfX = std::tan(*reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovX) * 0.5f * fPi / 180.0f);
-    const auto fTanHalfY = std::tan(*reinterpret_cast<float*>(nRefdef + cgame::nRefdefFovY) * 0.5f * fPi / 180.0f);
-    const auto fAds = std::clamp(*reinterpret_cast<float*>(nPlayer + pOffsets->nPsAds), 0.0f, 1.0f);
+// Chest is a fixed drop below the head. The floor keeps prone out of the ground, and anything outside the
+// plausible range means the eye was never filled in for this one.
+static Vec3 ChestPosition(const uint8_t* pEntity)
+{
+    auto vPosition = *reinterpret_cast<const Vec3*>(pEntity + g.nEntityOrigin);
+    const auto pActor = *reinterpret_cast<uint8_t* const*>(pEntity + g.nEntityActor);
+    const auto fEyeZ = pActor ? reinterpret_cast<Vec3*>(pActor + game::nActorEye)->z - vPosition.z : 0.0f;
 
-    const auto pPool = *reinterpret_cast<uint8_t**>(nGame + pOffsets->nSentientPool);
-    if (!pPool)
-        return;
+    if (fEyeZ > game::fEyeMin && fEyeZ < game::fEyeMax)
+        vPosition.z += (std::max)(fEyeZ - game::fEyeToChest, game::fEyeMin + 2.0f);
+    else
+        vPosition.z += game::fChestFallback;
+    return vPosition;
+}
 
+// A live enemy in front of the view and in range.
+static std::optional<Target> TargetFrom(const uint8_t* pSentient, uintptr_t nEntities, int32_t nEnemyTeam,
+    const View& view)
+{
+    if (*reinterpret_cast<const int32_t*>(pSentient + g.nSentientAlloc) < 0)
+        return std::nullopt;
+    if (*reinterpret_cast<const int32_t*>(pSentient + game::nSentientTeam) != nEnemyTeam)
+        return std::nullopt;
+
+    const auto pEntity = *reinterpret_cast<uint8_t* const*>(pSentient + game::nSentientEntity);
+    if (!pEntity || pEntity == reinterpret_cast<uint8_t*>(nEntities) || !IsLiveActor(pEntity))
+        return std::nullopt;
+
+    const auto vPosition = ChestPosition(pEntity);
+    const auto vDelta = Sub(vPosition, view.vOrigin);
+    const auto fAhead = Dot(vDelta, view.vForward);
+    if (fAhead <= 1.0f)
+        return std::nullopt;
+
+    const auto fDistance = Length(vDelta);
+    if (fDistance > fRange)
+        return std::nullopt;
+
+    Target target{};
+    target.nEntity = *reinterpret_cast<const uint16_t*>(pEntity + game::nEntityNumber);
+    target.vPosition = vPosition;
+    target.fDistance = fDistance;
+    target.fTanX = -Dot(vDelta, view.vLeft) / fAhead;
+    target.fTanY = Dot(vDelta, view.vUp) / fAhead;
+    target.fOffset = std::sqrt(target.fTanX * target.fTanX + target.fTanY * target.fTanY);
+    return target;
+}
+
+// Nearest to the crosshair first.
+static void UpdateTargets(const uint8_t* pPool, uintptr_t nEntities, int32_t nEnemyTeam, const View& view)
+{
     Targets.clear();
 
     for (int32_t i = 0; i < game::nSentientCount; i++)
     {
-        const auto pSentient = pPool + i * pOffsets->nSentientStride;
-
-        if (*reinterpret_cast<int32_t*>(pSentient + pOffsets->nSentientAlloc) < 0)
-            continue;
-        if (*reinterpret_cast<int32_t*>(pSentient + game::nSentientTeam) != nEnemyTeam)
-            continue;
-
-        const auto pEntity = *reinterpret_cast<uint8_t**>(pSentient + game::nSentientEntity);
-        if (!pEntity || pEntity == reinterpret_cast<uint8_t*>(nEntities))
-            continue;
-
-        if (!*reinterpret_cast<uint8_t*>(pEntity + pOffsets->nEntityInuse) ||
-            !*reinterpret_cast<uint8_t*>(pEntity + pOffsets->nEntityTakeDamage) ||
-            *reinterpret_cast<uint8_t*>(pEntity + game::nEntityType) != game::nTypeActor ||
-            *reinterpret_cast<int32_t*>(pEntity + pOffsets->nEntityHealth) <= 0)
-            continue;
-
-        auto vPosition = *reinterpret_cast<Vec3*>(pEntity + pOffsets->nEntityOrigin);
-        const auto pActor = *reinterpret_cast<uint8_t**>(pEntity + pOffsets->nEntityActor);
-        const auto fEyeZ = pActor ? reinterpret_cast<Vec3*>(pActor + game::nActorEye)->z - vPosition.z : 0.0f;
-
-        // Chest is a fixed drop below the head. The floor keeps prone out of the ground, and anything
-        // outside the plausible range means the eye was never filled in for this one.
-        vPosition.z += fEyeZ > game::fEyeMin && fEyeZ < game::fEyeMax
-            ? (std::max)(fEyeZ - game::fEyeToChest, game::fEyeMin + 2.0f)
-            : game::fChestFallback;
-
-        const auto vDelta = Sub(vPosition, vOrigin);
-        const auto fAhead = Dot(vDelta, vForward);
-        if (fAhead <= 1.0f)
-            continue;
-
-        const auto fDistance = Length(vDelta);
-        if (fDistance > fRange)
-            continue;
-
-        Target target{};
-        target.nEntity = *reinterpret_cast<uint16_t*>(pEntity + game::nEntityNumber);
-        target.vPosition = vPosition;
-        target.fDistance = fDistance;
-        target.fTanX = -Dot(vDelta, vLeft) / fAhead;
-        target.fTanY = Dot(vDelta, vUp) / fAhead;
-        target.fOffset = std::sqrt(target.fTanX * target.fTanX + target.fTanY * target.fTanY);
-
-        Targets.push_back(target);
+        if (const auto target = TargetFrom(pPool + i * g.nSentientStride, nEntities, nEnemyTeam, view))
+            Targets.push_back(*target);
     }
 
     std::sort(Targets.begin(), Targets.end(), [](const Target& a, const Target& b) { return a.fOffset < b.fOffset; });
+}
 
-    const Target* pBest = nullptr;
+static const Target* FirstVisible(const Vec3& vOrigin)
+{
     for (const auto& target : Targets)
-    {
         if (IsVisible(vOrigin, target.vPosition))
-        {
-            pBest = &target;
-            break;
-        }
-    }
+            return &target;
+    return nullptr;
+}
 
-    // Velocity comes from the target's own movement between frames, which is what the drift uses.
+// Velocity comes from the target's own movement between frames, which is what the drift uses.
+static void UpdateTracking(const Target* pBest, float fDelta)
+{
     if (pBest && pBest->nEntity == nTrackedEntity)
     {
         // The server moves the target in steps, so a raw per frame difference is mostly zero with a
@@ -318,13 +332,15 @@ static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
 
     nTrackedEntity = pBest ? pBest->nEntity : -1;
     vTrackedPrevious = pBest ? pBest->vPosition : Vec3{};
+}
 
-    const Vec3 vRight{ -vLeft.x, -vLeft.y, -vLeft.z };
-
-    // Slowdown, eased toward its target so the edge of the region is not a step.
-    const auto bSlow = pBest && InRegion(*pBest, fSlowdownWidth, fSlowdownHeight, fTanHalfX, fTanHalfY);
+// Slowdown, eased toward its target so the edge of the region is not a step.
+static void ApplySlowdown(const Target* pBest, const View& view, float fAds, float fDelta)
+{
+    const auto bSlow = pBest && InRegion(*pBest, view, fSlowdownWidth, fSlowdownHeight);
+    const auto fYawSlow = fAds > 0.5f ? fSlowdownYawAds : fSlowdownYawHip;
     const auto fWantPitch = bSlow ? fSlowdownPitch : 1.0f;
-    const auto fWantYaw = bSlow ? (fAds > 0.5f ? fSlowdownYawAds : fSlowdownYawHip) : 1.0f;
+    const auto fWantYaw = bSlow ? fYawSlow : 1.0f;
 
     const auto Ease = [fDelta](float fCurrent, float fWanted)
     {
@@ -334,40 +350,55 @@ static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
 
     Result.fPitchScale = Ease(Result.fPitchScale, fWantPitch);
     Result.fYawScale = Ease(Result.fYawScale, fWantYaw);
+}
 
-    // Drift with a moving target, and cancel the drift the player's own strafing causes. Yaw counts up
-    // to the left, which is why the target term is subtracted and the strafe term added.
-    if (pBest && pBest->fDistance > 1.0f)
+// Drift with a moving target, and cancel the drift the player's own strafing causes. Yaw counts up
+// to the left, which is why the target term is subtracted and the strafe term added.
+static void ApplyDrift(const Target* pBest, const View& view, uintptr_t nPlayer, float fYawDeflection)
+{
+    if (!pBest || !(pBest->fDistance > 1.0f))
+        return;
+
+    const Vec3 vRight{ -view.vLeft.x, -view.vLeft.y, -view.vLeft.z };
+    const auto bHolding = std::fabs(fYawDeflection) <= fLockonDeflection;
+
+    // The drift is there to hold the crosshair on a moving target while the player is not turning.
+    // Past the deflection threshold the player is aiming themselves and it gets out of the way.
+    if (bHolding && InRegion(*pBest, view, fLockonWidth, fLockonHeight))
     {
-        // The drift is there to hold the crosshair on a moving target while the player is not turning.
-        // Past the deflection threshold the player is aiming themselves and it gets out of the way.
-        if (std::fabs(fYawDeflection) <= fLockonDeflection &&
-            InRegion(*pBest, fLockonWidth, fLockonHeight, fTanHalfX, fTanHalfY))
-        {
-            Result.fYawAdjust -= fLockonStrength * (Dot(vTrackedVelocity, vRight) / (pBest->fDistance * fPi)) * 180.0f;
-        }
-
-        if (InRegion(*pBest, fStrafeWidth, fStrafeHeight, fTanHalfX, fTanHalfY))
-        {
-            const auto vVelocity = *reinterpret_cast<Vec3*>(nPlayer + cgame::nPsVelocity);
-            Result.fYawAdjust += fStrafeStrength * (Dot(vVelocity, vRight) / (pBest->fDistance * fPi)) * 180.0f;
-        }
+        const auto fAcross = Dot(vTrackedVelocity, vRight);
+        Result.fYawAdjust -= fLockonStrength * (fAcross / (pBest->fDistance * fPi)) * 180.0f;
     }
 
-    // One target per press. Without the latch the snap reacquires the moment the first one dies or
-    // the shot pushes the crosshair off, and the view jumps to whoever is nearest next.
+    if (InRegion(*pBest, view, fStrafeWidth, fStrafeHeight))
+    {
+        const auto vVelocity = *reinterpret_cast<Vec3*>(nPlayer + cgame::nPsVelocity);
+        const auto fAcross = Dot(vVelocity, vRight);
+        Result.fYawAdjust += fStrafeStrength * (fAcross / (pBest->fDistance * fPi)) * 180.0f;
+    }
+}
+
+// One target per press. Without the latch the snap reacquires the moment the first one dies or
+// the shot pushes the crosshair off, and the view jumps to whoever is nearest next.
+static void LatchSnapTarget(const Target* pBest, const View& view, bool bSnapPressed)
+{
     if (!bSnapPressed)
     {
         nSnapTarget = -1;
         bSnapUsed = false;
+        return;
     }
-    else if (!bSnapUsed && pBest && pBest->fOffset > fCrosshairRegion / 640.0f * fTanHalfX &&
-             InRegion(*pBest, fAutoAimWidth, fAutoAimHeight, fTanHalfX, fTanHalfY))
+
+    const auto bOffCrosshair = pBest && pBest->fOffset > fCrosshairRegion / 640.0f * view.fTanHalfX;
+    if (!bSnapUsed && bOffCrosshair && InRegion(*pBest, view, fAutoAimWidth, fAutoAimHeight))
     {
         nSnapTarget = pBest->nEntity;
         bSnapUsed = true;
     }
+}
 
+static void ApplySnap(float fDelta)
+{
     if (nSnapTarget == -1)
         return;
 
@@ -392,6 +423,45 @@ static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
     nSnapTarget = -1;
 }
 
+static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
+{
+    Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
+
+    const auto nBase = CgameBase();
+    if (!bAimAssist || !nBase || fDelta <= 0.0f)
+    {
+        Result.fPitchScale = Result.fYawScale = 1.0f;
+        nSnapTarget = -1;
+        return;
+    }
+
+    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
+    if (!nGame)
+        return;
+
+    const auto nEntities = nGame + g.nEntities;
+    const auto nEnemyTeam = EnemyTeam(nEntities);
+    if (!nEnemyTeam)
+        return;
+
+    const auto pPool = *reinterpret_cast<uint8_t**>(nGame + g.nSentientPool);
+    if (!pPool)
+        return;
+
+    const auto nPlayer = nBase + g.nPlayerState;
+    const auto view = ReadView(nBase + g.nRefdef);
+    const auto fAds = std::clamp(*reinterpret_cast<float*>(nPlayer + g.nPsAds), 0.0f, 1.0f);
+
+    UpdateTargets(pPool, nEntities, nEnemyTeam, view);
+    const auto* pBest = FirstVisible(view.vOrigin);
+
+    UpdateTracking(pBest, fDelta);
+    ApplySlowdown(pBest, view, fAds, fDelta);
+    ApplyDrift(pBest, view, nPlayer, fYawDeflection);
+    LatchSnapTarget(pBest, view, bSnapPressed);
+    ApplySnap(fDelta);
+}
+
 export const AimAssist& AimAssistFrame(float fDelta, float fYawDeflection, bool bSnapPressed)
 {
     Update(fDelta, fYawDeflection, bSnapPressed);
@@ -406,7 +476,6 @@ public:
         PavlovFix::onInitEvent() += []()
         {
             BindBool(bAimAssist, PREF_AIMASSIST);
-            pOffsets = &ForGame(BaseGame, UnitedOffensive);
         };
     }
 } AimAssistSetting;

@@ -4,6 +4,7 @@ module;
 #include <Xinput.h>
 #include <atomic>
 #include <cstring>
+#include <span>
 
 export module controller;
 
@@ -198,6 +199,13 @@ namespace engine
 
     constexpr size_t nCvarValue = 0x1C;
 
+    // usercmd_t forwardmove and rightmove, signed bytes.
+    constexpr size_t nCmdForward = 0x14;
+    constexpr size_t nCmdRight = 0x15;
+
+    constexpr int32_t nStateVideo = 3;
+    constexpr int32_t nStateBriefing = 4;
+
     constexpr int32_t nExecAppend = 2;
     constexpr int32_t nEventKey   = 1;
     constexpr int32_t nEventMouse = 3;
@@ -287,7 +295,10 @@ static void SetVibration(float fLeft, float fRight)
     if (!pXInputSetState)
         return;
 
-    const auto Motor = [](float f) { return static_cast<WORD>(std::clamp(f * fVibrationScale, 0.0f, 1.0f) * 65535.0f); };
+    const auto Motor = [](float f)
+    {
+        return static_cast<WORD>(std::clamp(f * fVibrationScale, 0.0f, 1.0f) * 65535.0f);
+    };
 
     XINPUT_VIBRATION vibration{ Motor(fLeft), Motor(fRight) };
     pXInputSetState(nPadUser, &vibration);
@@ -476,6 +487,9 @@ static constexpr Action aActions[] =
     { BTN_LB,    "weapprev\n",   nullptr        },
 };
 
+// A, RT or Start click through a video or the click to start page.
+static constexpr uint16_t nSkipButtons = (1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START);
+
 static constexpr uint32_t nProneHoldMilliseconds = 300;
 static constexpr uint32_t nRepeatDelayMilliseconds = 350;
 static constexpr uint32_t nRepeatRateMilliseconds = 120;
@@ -522,11 +536,51 @@ static void ReleaseGameButtons()
     StopRumble();
 }
 
+// Southpaw swaps the sticks: move and menu navigation on one, look and the menu cursor on the other.
+struct Sticks
+{
+    float fMoveX;
+    float fMoveY;
+    float fLookX;
+    float fLookY;
+};
+
+static Sticks SplitSticks(const PadState& state)
+{
+    const auto bSouthpaw = nStickLayout == 1;
+
+    Sticks sticks{};
+    sticks.fMoveX = bSouthpaw ? state.fRightX : state.fLeftX;
+    sticks.fMoveY = bSouthpaw ? state.fRightY : state.fLeftY;
+    sticks.fLookX = bSouthpaw ? state.fLeftX : state.fRightX;
+    sticks.fLookY = bSouthpaw ? state.fLeftY : state.fRightY;
+    return sticks;
+}
+
+// B toggles crouch per tap and drops straight to prone when it is held, like the console sheet.
+// Held prone sets cl_stance itself, since goprone now toggles.
+static void UpdateStance(uint16_t nPressed, uint16_t nButtons, uint64_t nNow)
+{
+    if (nPressed & (1 << BTN_B))
+    {
+        Exec("togglecrouch\n");
+        nCrouchPressedAt = nNow;
+        bWentProne = false;
+        return;
+    }
+
+    const auto bHeld = (nButtons & (1 << BTN_B)) != 0;
+    if (bHeld && !bWentProne && nNow - nCrouchPressedAt >= nProneHoldMilliseconds)
+    {
+        Exec("set cl_stance 2\n");
+        bWentProne = true;
+    }
+}
+
 static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
 {
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldGameButtons);
     const auto nReleased = static_cast<uint16_t>(nHeldGameButtons & ~nButtons);
-
 
     for (const auto& action : aActions)
     {
@@ -536,19 +590,7 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
             Exec(action.szRelease);
     }
 
-    // B toggles crouch per tap and drops straight to prone when it is held, like the console sheet.
-    // Held prone sets cl_stance itself, since goprone now toggles.
-    if (nPressed & (1 << BTN_B))
-    {
-        Exec("togglecrouch\n");
-        nCrouchPressedAt = nNow;
-        bWentProne = false;
-    }
-    else if ((nButtons & (1 << BTN_B)) && !bWentProne && nNow - nCrouchPressedAt >= nProneHoldMilliseconds)
-    {
-        Exec("set cl_stance 2\n");
-        bWentProne = true;
-    }
+    UpdateStance(nPressed, nButtons, nNow);
 
     // Use and reload share one button on console. The engine ignores the reload when a door or a
     // mounted gun takes the use instead.
@@ -564,18 +606,13 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
     }
 
     if (nPressed & (1 << BTN_START))
-    {
         Tap(engine::nKeyEscape);
-    }
 
-    const auto bSouthpaw = nStickLayout == 1;
-    const auto fMoveX = bSouthpaw ? state.fRightX : state.fLeftX;
-    const auto fMoveY = bSouthpaw ? state.fRightY : state.fLeftY;
-
-    fMoveRight = fMoveX;
-    fMoveForward = fMoveY;
-    fLookX = bSouthpaw ? state.fLeftX : state.fRightX;
-    fLookY = bSouthpaw ? state.fLeftY : state.fRightY;
+    const auto sticks = SplitSticks(state);
+    fMoveRight = sticks.fMoveX;
+    fMoveForward = sticks.fMoveY;
+    fLookX = sticks.fLookX;
+    fLookY = sticks.fLookY;
 
     bAdsHeld = (nButtons & (1 << BTN_LT)) != 0;
     nHeldGameButtons = nButtons;
@@ -594,70 +631,76 @@ static bool IsPregame()
     return nMenu == ui::nMenuPregame || nMenu == ui::nMenuBriefing;
 }
 
+static uint16_t AddStickNav(const Sticks& sticks, uint16_t nButtons)
+{
+    if (sticks.fMoveY > 0.5f)
+        nButtons |= 1 << BTN_UP;
+    if (sticks.fMoveY < -0.5f)
+        nButtons |= 1 << BTN_DOWN;
+    if (sticks.fMoveX < -0.5f)
+        nButtons |= 1 << BTN_LEFT;
+    if (sticks.fMoveX > 0.5f)
+        nButtons |= 1 << BTN_RIGHT;
+    return nButtons;
+}
+
+// A held direction steps once, then repeats after a delay like a held key.
+static void UpdateNav(uint16_t nButtons, int32_t nButton, int32_t nKey, uint64_t nNow)
+{
+    if (!(nButtons & (1 << nButton)))
+        return;
+
+    const auto bFirst = !(nHeldButtons & (1 << nButton));
+    if (bFirst)
+        aMenuRepeatAt[nButton] = nNow + nRepeatDelayMilliseconds;
+    else if (nNow < aMenuRepeatAt[nButton])
+        return;
+    else
+        aMenuRepeatAt[nButton] = nNow + nRepeatRateMilliseconds;
+
+    Tap(nKey);
+}
+
+// Sliders and lists are hit tested against the cursor, so the look stick drives it.
+static void MoveMenuCursor(const Sticks& sticks)
+{
+    const auto fX = sticks.fLookX;
+    const auto fY = sticks.fLookY;
+    const auto nDeltaX = static_cast<int32_t>(fX * fX * fX * 12.0f);
+    const auto nDeltaY = static_cast<int32_t>(-fY * fY * fY * 12.0f);
+
+    if (nDeltaX || nDeltaY)
+        QueueEvent(engine::nEventMouse, nDeltaX, nDeltaY);
+}
+
 static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
 {
     if (IsPregame())
     {
-        if ((nButtons & ~nHeldButtons) & ((1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START)))
-        {
+        if ((nButtons & ~nHeldButtons) & nSkipButtons)
             Tap(engine::nKeyMouse1);
-        }
 
         nHeldButtons = nButtons;
         return;
     }
 
-    const auto bSouthpaw = nStickLayout == 1;
-    const auto fNavX = bSouthpaw ? state.fRightX : state.fLeftX;
-    const auto fNavY = bSouthpaw ? state.fRightY : state.fLeftY;
+    const auto sticks = SplitSticks(state);
+    nButtons = AddStickNav(sticks, nButtons);
 
-    if (fNavY > 0.5f) nButtons |= 1 << BTN_UP;
-    if (fNavY < -0.5f) nButtons |= 1 << BTN_DOWN;
-    if (fNavX < -0.5f) nButtons |= 1 << BTN_LEFT;
-    if (fNavX > 0.5f) nButtons |= 1 << BTN_RIGHT;
-
-    const auto Nav = [&](int32_t nButton, int32_t nKey)
-    {
-        if (!(nButtons & (1 << nButton)))
-            return;
-
-        const auto bFirst = !(nHeldButtons & (1 << nButton));
-        if (bFirst)
-            aMenuRepeatAt[nButton] = nNow + nRepeatDelayMilliseconds;
-        else if (nNow < aMenuRepeatAt[nButton])
-            return;
-        else
-            aMenuRepeatAt[nButton] = nNow + nRepeatRateMilliseconds;
-
-        Tap(nKey);
-    };
-
-    Nav(BTN_UP, engine::nKeyPadUp);
-    Nav(BTN_DOWN, engine::nKeyPadDown);
-    Nav(BTN_LEFT, engine::nKeyPadLeft);
-    Nav(BTN_RIGHT, engine::nKeyPadRight);
+    UpdateNav(nButtons, BTN_UP, engine::nKeyPadUp, nNow);
+    UpdateNav(nButtons, BTN_DOWN, engine::nKeyPadDown, nNow);
+    UpdateNav(nButtons, BTN_LEFT, engine::nKeyPadLeft, nNow);
+    UpdateNav(nButtons, BTN_RIGHT, engine::nKeyPadRight, nNow);
 
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldButtons);
 
     if (nPressed & (1 << BTN_A))
-    {
         Tap(engine::nKeyPadAccept);
-    }
 
     if (nPressed & ((1 << BTN_B) | (1 << BTN_START)))
-    {
         Tap(engine::nKeyEscape);
-    }
 
-    // Sliders and lists are hit tested against the cursor, so the look stick drives it.
-    const auto fCursorX = bSouthpaw ? state.fLeftX : state.fRightX;
-    const auto fCursorY = bSouthpaw ? state.fLeftY : state.fRightY;
-    const auto nDeltaX = static_cast<int32_t>(fCursorX * fCursorX * fCursorX * 12.0f);
-    const auto nDeltaY = static_cast<int32_t>(-fCursorY * fCursorY * fCursorY * 12.0f);
-
-    if (nDeltaX || nDeltaY)
-        QueueEvent(engine::nEventMouse, nDeltaX, nDeltaY);
-
+    MoveMenuCursor(sticks);
     nHeldButtons = nButtons;
 }
 
@@ -718,32 +761,38 @@ static void EntityEvent_Hook(SafetyHookContext& ctx)
 // left and right left alone so the buttons either side stay reachable.
 static SafetyHookInline* pMenuKeyHook = nullptr;
 
-static void* FindListBox(void* pMenu)
+static std::span<const uintptr_t> MenuItems(void* pMenu)
 {
     const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
     const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
-    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
+    const auto* pItems = reinterpret_cast<const uintptr_t*>(nMenu + ui::g.nMenuItems);
+    return { pItems, static_cast<size_t>((std::max)(nCount, 0)) };
+}
 
-    for (int32_t i = 0; i < nCount; i++)
-        if (ppItems[i] && *reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(ppItems[i]) + ui::g.nItemType) == ui::nTypeListBox)
-            return ppItems[i];
+static int32_t ItemType(uintptr_t nItem)
+{
+    return *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType);
+}
+
+static bool IsFocused(uintptr_t nItem)
+{
+    return (*reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags) & ui::nFlagFocus) != 0;
+}
+
+static void* FindListBox(void* pMenu)
+{
+    for (const auto nItem : MenuItems(pMenu))
+        if (nItem && ItemType(nItem) == ui::nTypeListBox)
+            return reinterpret_cast<void*>(nItem);
 
     return nullptr;
 }
 
 static bool HasFocusedItem(void* pMenu)
 {
-    const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
-    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
-    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
-
-    for (int32_t i = 0; i < nCount; i++)
-    {
-        const auto nItem = reinterpret_cast<uintptr_t>(ppItems[i]);
-        if (nItem && (*reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags) & ui::nFlagFocus) &&
-            *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType) != ui::nTypeListBox)
+    for (const auto nItem : MenuItems(pMenu))
+        if (nItem && IsFocused(nItem) && ItemType(nItem) != ui::nTypeListBox)
             return true;
-    }
 
     return false;
 }
@@ -791,17 +840,12 @@ static uintptr_t FocusedOption(void* pMenu)
     if (!pMenu)
         return 0;
 
-    const auto nMenu = reinterpret_cast<uintptr_t>(pMenu);
-    const auto nCount = *reinterpret_cast<int32_t*>(nMenu + ui::g.nMenuItemCount);
-    const auto ppItems = reinterpret_cast<void**>(nMenu + ui::g.nMenuItems);
-
-    for (int32_t i = 0; i < nCount; i++)
+    for (const auto nItem : MenuItems(pMenu))
     {
-        const auto nItem = reinterpret_cast<uintptr_t>(ppItems[i]);
-        if (!nItem || !(*reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags) & ui::nFlagFocus))
+        if (!nItem || !IsFocused(nItem))
             continue;
 
-        const auto nType = *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType);
+        const auto nType = ItemType(nItem);
         return nType == ui::nTypeYesNo || nType == ui::nTypeMulti ? nItem : 0;
     }
 
@@ -818,13 +862,17 @@ static void CycleOption(void* pMenu, uintptr_t nItem, bool bBack)
     pRect[0] = pRect[1] = -1e6f;
     pRect[2] = pRect[3] = 2e6f;
 
-    const auto nMulti = *reinterpret_cast<int32_t*>(nItem + ui::g.nItemType) == ui::nTypeMulti ? *reinterpret_cast<uintptr_t*>(nItem + ui::g.nItemTypeData) : 0;
+    const bool bMulti = ItemType(nItem) == ui::nTypeMulti;
+    const auto nMulti = bMulti ? *reinterpret_cast<uintptr_t*>(nItem + ui::g.nItemTypeData) : 0;
     const auto nCount = nMulti ? *reinterpret_cast<int32_t*>(nMulti + ui::nMultiCount) : 0;
     const auto Flip = [&]()
     {
-        std::reverse(reinterpret_cast<const char**>(nMulti + ui::nMultiStrings), reinterpret_cast<const char**>(nMulti + ui::nMultiStrings) + nCount);
-        std::reverse(reinterpret_cast<const char**>(nMulti + ui::nMultiLabels), reinterpret_cast<const char**>(nMulti + ui::nMultiLabels) + nCount);
-        std::reverse(reinterpret_cast<float*>(nMulti + ui::nMultiValues), reinterpret_cast<float*>(nMulti + ui::nMultiValues) + nCount);
+        auto* pStrings = reinterpret_cast<const char**>(nMulti + ui::nMultiStrings);
+        auto* pLabels = reinterpret_cast<const char**>(nMulti + ui::nMultiLabels);
+        auto* pValues = reinterpret_cast<float*>(nMulti + ui::nMultiValues);
+        std::reverse(pStrings, pStrings + nCount);
+        std::reverse(pLabels, pLabels + nCount);
+        std::reverse(pValues, pValues + nCount);
     };
 
     if (bBack && nCount > 0)
@@ -913,12 +961,10 @@ static void __cdecl InFrame_Hook()
     // CL_KeyEvent only turns a key into the skip during a video or the briefing page when it is
     // below 0x80 or the left mouse button, so the pad borrows that one. Checked ahead of the menu
     // split because the briefing page is drawn with the menus holding input.
-    if (nState == 3 || nState == 4)
+    if (nState == engine::nStateVideo || nState == engine::nStateBriefing)
     {
-        if ((nButtons & ~nHeldButtons) & ((1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START)))
-        {
+        if ((nButtons & ~nHeldButtons) & nSkipButtons)
             Tap(engine::nKeyMouse1);
-        }
 
         if (nHeldGameButtons)
             ReleaseGameButtons();
@@ -940,6 +986,52 @@ static void __cdecl InFrame_Hook()
     nHeldButtons = nButtons;
 }
 
+// The stick adds to the keyboard's move, both clamped to a signed byte like the engine's own.
+static void AddMove(uint8_t* pCmd, size_t nOffset, float fValue)
+{
+    auto* pMove = reinterpret_cast<int8_t*>(pCmd) + nOffset;
+    const auto nTotal = static_cast<int32_t>(*pMove) + static_cast<int32_t>(fValue * 127.0f);
+    *pMove = static_cast<int8_t>(std::clamp(nTotal, -127, 127));
+}
+
+// Down the sight the view is zoomed, so the same degrees per second read as faster. Scaled back
+// by the ads fraction, which eases with the transition instead of stepping.
+static float AdsLookScale()
+{
+    if (!nCgameBase)
+        return 1.0f;
+
+    const auto fAds = *reinterpret_cast<float*>(nCgameBase + cgame::g.nPlayerState + cgame::g.nPsAds);
+    return 1.0f - std::clamp(fAds, 0.0f, 1.0f) * (1.0f - fAdsSensitivity);
+}
+
+static void ApplyStickLook(float* pAngles, float fDelta, const AimAssist& assist)
+{
+    const auto pYawSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nYawSpeedCvar);
+    const auto pPitchSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nPitchSpeedCvar);
+
+    if (!pYawSpeed || !pPitchSpeed)
+        return;
+
+    // A cubic response keeps the middle of the stick fine and the edge fast, and the 1 to 10 slider
+    // lands on the same range the console version used, with pitch a little slower than yaw.
+    const auto fScale = 0.1875f * (fSensitivity.load() - 1.0f) + 0.5f;
+    const auto fYawRate = *reinterpret_cast<float*>(pYawSpeed + engine::nCvarValue);
+    const auto fPitchRate = *reinterpret_cast<float*>(pPitchSpeed + engine::nCvarValue);
+    const auto fAdsScale = AdsLookScale();
+
+    // The curve goes on the stick's distance from centre, then splits back over the two axes. Cubing
+    // each axis by itself costs a diagonal most of its speed.
+    const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
+    const auto fCurve = fLook * fLook;
+
+    const auto fYaw = fLookX * fCurve * fScale * fAdsScale * (bInvertX ? -1.0f : 1.0f);
+    const auto fPitch = fLookY * fCurve * fScale * fAdsScale * 0.7f * (bInvertY ? -1.0f : 1.0f);
+
+    pAngles[1] -= fYawRate * fDelta * fYaw * assist.fYawScale;
+    pAngles[0] -= fPitchRate * fDelta * fPitch * assist.fPitchScale;
+}
+
 // Runs inside CL_CreateCmd with the angles still in floats and the keyboard's move already applied,
 // so the stick is added on top and CL_FinishMove packs the result.
 static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
@@ -958,44 +1050,9 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     if (fMoveForward == 0.0f && fMoveRight == 0.0f && fLookX == 0.0f && fLookY == 0.0f)
         return;
 
-    const auto AddMove = [pCmd](size_t nOffset, float fValue)
-    {
-        const auto nTotal = static_cast<int32_t>(reinterpret_cast<int8_t*>(pCmd)[nOffset]) + static_cast<int32_t>(fValue * 127.0f);
-        reinterpret_cast<int8_t*>(pCmd)[nOffset] = static_cast<int8_t>(std::clamp(nTotal, -127, 127));
-    };
-
-    AddMove(0x14, fMoveForward);
-    AddMove(0x15, fMoveRight);
-
-    const auto pYawSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nYawSpeedCvar);
-    const auto pPitchSpeed = *reinterpret_cast<uintptr_t*>(engine::g.nPitchSpeedCvar);
-
-    if (!pYawSpeed || !pPitchSpeed)
-        return;
-
-    // A cubic response keeps the middle of the stick fine and the edge fast, and the 1 to 10 slider
-    // lands on the same range the console version used, with pitch a little slower than yaw.
-    const auto fScale = 0.1875f * (fSensitivity.load() - 1.0f) + 0.5f;
-    const auto fYawRate = *reinterpret_cast<float*>(pYawSpeed + engine::nCvarValue);
-    const auto fPitchRate = *reinterpret_cast<float*>(pPitchSpeed + engine::nCvarValue);
-
-    // Down the sight the view is zoomed, so the same degrees per second read as faster. Scaled back
-    // by the ads fraction, which eases with the transition instead of stepping.
-    const auto fAds = nCgameBase
-        ? std::clamp(*reinterpret_cast<float*>(nCgameBase + cgame::g.nPlayerState + cgame::g.nPsAds), 0.0f, 1.0f)
-        : 0.0f;
-    const auto fAdsScale = 1.0f - fAds * (1.0f - fAdsSensitivity);
-
-    // The curve goes on the stick's distance from centre, then splits back over the two axes. Cubing
-    // each axis by itself costs a diagonal most of its speed.
-    const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
-    const auto fCurve = fLook * fLook;
-
-    const auto fYaw = fLookX * fCurve * fScale * fAdsScale * (bInvertX ? -1.0f : 1.0f);
-    const auto fPitch = fLookY * fCurve * fScale * fAdsScale * 0.7f * (bInvertY ? -1.0f : 1.0f);
-
-    pAngles[1] -= fYawRate * fDelta * fYaw * assist.fYawScale;
-    pAngles[0] -= fPitchRate * fDelta * fPitch * assist.fPitchScale;
+    AddMove(pCmd, engine::nCmdForward, fMoveForward);
+    AddMove(pCmd, engine::nCmdRight, fMoveRight);
+    ApplyStickLook(pAngles, fDelta, assist);
 }
 
 static void InstallHooks()
@@ -1010,6 +1067,37 @@ static void InstallHooks()
 
     InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nInFrame), InFrame_Hook);
     JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nJoystickMove), JoystickMove_Hook);
+}
+
+static void HookUi()
+{
+    nUiBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
+    if (!nUiBase)
+        return;
+
+    const auto pMenuKey = reinterpret_cast<void*>(nUiBase + ui::g.nMenuHandleKey);
+    pMenuKeyHook = new SafetyHookInline(safetyhook::create_inline(pMenuKey, MenuHandleKey_Hook));
+}
+
+static void HookCgame()
+{
+    nCgameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
+    if (!nCgameBase)
+        return;
+
+    const auto nDamage = nCgameBase + cgame::g.nDamageFeedback;
+    if (Matches(nDamage, cgame::g.bDamageFeedback, sizeof(cgame::g.bDamageFeedback)))
+    {
+        const auto pDamage = reinterpret_cast<void*>(nDamage);
+        pDamageHook = new SafetyHookInline(safetyhook::create_inline(pDamage, DamageFeedback_Hook));
+    }
+
+    const auto nEvent = nCgameBase + cgame::g.nEntityEvent;
+    if (Matches(nEvent, cgame::g.bEntityEvent, cgame::g.nEntityEventSize))
+    {
+        const auto pEvent = reinterpret_cast<void*>(nEvent);
+        pEventHook = new SafetyHookMid(safetyhook::create_mid(pEvent, EntityEvent_Hook));
+    }
 }
 
 class Controller
@@ -1028,30 +1116,9 @@ public:
 
             std::thread(InstallHooks).detach();
 
-            // The ui dll is reloaded on every vid_restart, each time at a new base.
-            CallbackHandler::RegisterCallback(UiDll(), []()
-            {
-                nUiBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
-                if (!nUiBase)
-                    return;
-
-                pMenuKeyHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nUiBase + ui::g.nMenuHandleKey), MenuHandleKey_Hook));
-            });
-
-            CallbackHandler::RegisterCallback(CgameDll(), []()
-            {
-                nCgameBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
-                if (!nCgameBase)
-                    return;
-
-                const auto nDamage = nCgameBase + cgame::g.nDamageFeedback;
-                if (Matches(nDamage, cgame::g.bDamageFeedback, sizeof(cgame::g.bDamageFeedback)))
-                    pDamageHook = new SafetyHookInline(safetyhook::create_inline(reinterpret_cast<void*>(nDamage), DamageFeedback_Hook));
-
-                const auto nEvent = nCgameBase + cgame::g.nEntityEvent;
-                if (Matches(nEvent, cgame::g.bEntityEvent, cgame::g.nEntityEventSize))
-                    pEventHook = new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nEvent), EntityEvent_Hook));
-            });
+            // Both dlls are reloaded on every vid_restart, each time at a new base.
+            CallbackHandler::RegisterCallback(UiDll(), HookUi);
+            CallbackHandler::RegisterCallback(CgameDll(), HookCgame);
         };
 
         PavlovFix::onShutdownEvent() += []() { StopRumble(); };
