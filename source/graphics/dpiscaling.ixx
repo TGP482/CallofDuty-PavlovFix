@@ -45,8 +45,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x00430379, { 0x68, 0x90, 0xB1, 0x55, 0x00 }, 0x00420AC0 };
 static constexpr GameAddresses kUO{ 0x004321FE, { 0x6A, 0x01, 0x68, 0xA0, 0x1B }, 0x00421FB0 };
+static constexpr GameAddresses kBaseMP{ 0x0043A064, { 0x68, 0xA8, 0x7D, 0x5A, 0x00 }, 0x0042A180 };
+static constexpr GameAddresses kUOMP{ 0x0043C227, { 0x53, 0x68, 0x44, 0x21, 0x59 }, 0x0042BCF0 };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static constexpr int32_t nExecInsert = 1;
 

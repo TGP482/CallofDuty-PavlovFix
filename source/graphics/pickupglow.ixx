@@ -20,8 +20,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x004F128A, { 0xE8, 0x11, 0xE9, 0xFF, 0xFF } };
 static constexpr GameAddresses kUO{ 0x004F61A4, { 0xE8, 0xF7, 0xE6, 0xFF, 0xFF } };
+static constexpr GameAddresses kBaseMP{ 0x004FCBFA, { 0xE8, 0x11, 0xE9, 0xFF, 0xFF } };
+static constexpr GameAddresses kUOMP{ 0x00502A04, { 0xE8, 0xF7, 0xE6, 0xFF, 0xFF } };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static bool bPickupGlow = true;
 static SafetyHookMid ParseHook{};

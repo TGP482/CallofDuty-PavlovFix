@@ -23,8 +23,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x014E55C8, 0x00452F06, { 0xE8, 0x85, 0xD7, 0xFD, 0xFF } };
 static constexpr GameAddresses kUO{ 0x048070A8, 0x004551F1, { 0xE8, 0x1A, 0xD3, 0xFD, 0xFF } };
+static constexpr GameAddresses kBaseMP{ 0x01912ACC, 0x00469692, { 0xE8, 0x39, 0x0D, 0xFD, 0xFF } };
+static constexpr GameAddresses kUOMP{ 0x0492908C, 0x0046C79F, { 0xE8, 0xDC, 0xFD, 0xFC, 0xFF } };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static constexpr size_t nCvarInteger = 0x20;
 

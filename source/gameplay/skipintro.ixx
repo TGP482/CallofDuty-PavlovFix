@@ -17,8 +17,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x00430356, { 0x75, 0x21, 0xB8, 0xFC } };
 static constexpr GameAddresses kUO{ 0x004321DE, { 0x75, 0x1E, 0xB8, 0x38 } };
+static constexpr GameAddresses kBaseMP{ 0x0043A035, { 0x75, 0x2D, 0x8B, 0x00 } };
+static constexpr GameAddresses kUOMP{ 0x0043C1E4, { 0x75, 0x41, 0x8B, 0x00 } };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static void SkipLogos()
 {

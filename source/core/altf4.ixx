@@ -21,8 +21,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x00420AC0, 0x00454301, { 0xB8, 0x34, 0xA1, 0x55, 0x00 } };
 static constexpr GameAddresses kUO{ 0x00421FB0, 0x00456F21, { 0xB8, 0x28, 0x50, 0x54, 0x00 } };
+static constexpr GameAddresses kBaseMP{ 0x0042A180, 0x0046C391, { 0xB8, 0xBC, 0x19, 0x5A, 0x00 } };
+static constexpr GameAddresses kUOMP{ 0x0042BCF0, 0x0046FDA1, { 0xB8, 0x6C, 0x81, 0x59, 0x00 } };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 // The menu's Quit button runs it immediately, which is the path that exits cleanly in both games.
 static constexpr int32_t nExecNow = 0;
