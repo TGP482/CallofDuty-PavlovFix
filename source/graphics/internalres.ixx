@@ -22,7 +22,7 @@ namespace engine
     {
         // GLW_CreateWindow(hinstance, width, height, colorbits, fullscreen). The GL context is created
         // and made current inside it, so it returns 1 with one ready to build against. United Offensive
-        // keeps fullscreen off the stack and takes it in EAX instead.
+        // keeps fullscreen off the stack in single and multiplayer and takes it in EAX instead.
         uintptr_t nCreateWindow;
         uint8_t bCreateWindow[14];
 
@@ -49,9 +49,23 @@ namespace engine
         0x00505090, { 0xA1, 0x38, 0xE0, 0x7B, 0x04, 0x8B, 0x48, 0x14 },
         0x047BE104, 0x047BE108, 0x047BE10C,
     };
+
+    constexpr Addresses kBaseMP
+    {
+        0x004EEB00, { 0xA1, 0x80, 0x01, 0x46, 0x01, 0x83, 0xEC, 0x38, 0x53, 0x55, 0x56, 0x33, 0xF6, 0x3B },
+        0x004F0E30, { 0xA1, 0xF8, 0xBB, 0x99, 0x01, 0x8B, 0x48, 0x14 },
+        0x0199BCC4, 0x0199BCC8, 0x0199BCCC,
+    };
+
+    constexpr Addresses kUOMP
+    {
+        0x004F44C0, { 0x83, 0xEC, 0x38, 0x53, 0x55, 0x56, 0x57, 0x8B, 0xF0, 0xA1, 0xBC, 0xFE, 0x89, 0x03 },
+        0x004F66C0, { 0xA1, 0xD8, 0x9F, 0x89, 0x04, 0x8B, 0x48, 0x14 },
+        0x0489A0A4, 0x0489A0A8, 0x0489A0AC,
+    };
 }
 
-static const auto& g = ForGame(engine::kBase, engine::kUO);
+static const auto& g = ForGame(engine::kBase, engine::kUO, engine::kBaseMP, engine::kUOMP);
 
 static constexpr GLenum nFramebuffer         = 0x8D40;
 static constexpr GLenum nReadFramebuffer     = 0x8CA8;

@@ -49,6 +49,8 @@ namespace engine
         uintptr_t nPartBone;
         // Model field holding the bounds, as the entity cull reads them (0x4D8910, UO 0x4E3B60).
         uintptr_t nModelInfo;
+        // The refdef entity ceiling, MAX_REFENTITIES.
+        uintptr_t nMaxEntities;
     };
 
     // tess.indexes is where the surface functions append (0x5070E0 writes 0x01618C40 + numIndexes * 2, UO 0x50C6B0).
@@ -62,6 +64,7 @@ namespace engine
         0x01630C40, 0x017F0C60, 0x017F0C84, 0x017F0C88, 0x01618C40,
         0x50,
         0x18,
+        0x800,
     };
 
     constexpr Addresses kUO
@@ -74,6 +77,34 @@ namespace engine
         0x03899800, 0x04699820, 0x04699844, 0x04699848, 0x037D9800,
         0x54,
         0x1C,
+        0x800,
+    };
+
+    // Multiplayer's renderer carries United Offensive's model layout and half the entities.
+    constexpr Addresses kBaseMP
+    {
+        0x01999FC8, 0x01999E8C, 0x0199D9B0, 0x0199CF34,
+        0x0199CE20,
+        0x0199A2DC, 0x01999F98, 0x0199A264, 0x0199A080, 0x01B88C10,
+        0x0199D26C,
+        { 0x004B930C, 0x004B9726 }, { 0x004B9313, 0x004B972D }, 0x0199BAA8,
+        0x019C8BE0, 0x01B88C00, 0x01B88C24, 0x01B88C28, 0x019B0BE0,
+        0x54,
+        0x1C,
+        0x400,
+    };
+
+    constexpr Addresses kUOMP
+    {
+        0x0489A288, 0x0489A14C, 0x04885AB0, 0x04885034,
+        0x04884F20,
+        0x0489A59C, 0x0489A258, 0x0489A524, 0x0489A340, 0x04844D70,
+        0x0488536C,
+        { 0x004BECEC, 0x004BF111 }, { 0x004BECF3, 0x004BF118 }, 0x04899E88,
+        0x03A44D40, 0x04844D60, 0x04844D84, 0x04844D88, 0x03984D40,
+        0x54,
+        0x1C,
+        0x400,
     };
 
     constexpr uintptr_t nShaderSort = 0x58;
@@ -90,7 +121,6 @@ namespace engine
 
     // trRefEntity_t size and renderfx; depth hack and first person models cast nothing.
     constexpr uintptr_t nEntitySize = 0x2B8;
-    constexpr uintptr_t nMaxEntities = 0x800;
     constexpr uintptr_t nRenderFx = 0x04;
     constexpr uint32_t nNoShadowFx = 0x1C;
     // refdef num_entities sits just before the entities pointer.
@@ -146,7 +176,7 @@ namespace engine
     constexpr uintptr_t nSunDiffuse = 0xF8;
 }
 
-static const auto& g = ForGame(engine::kBase, engine::kUO);
+static const auto& g = ForGame(engine::kBase, engine::kUO, engine::kBaseMP, engine::kUOMP);
 
 static constexpr GLenum nFragmentShader   = 0x8B30;
 static constexpr GLenum nVertexShader     = 0x8B31;
@@ -620,7 +650,7 @@ static void RankCasters()
 
     const auto nFirst = *reinterpret_cast<const uintptr_t*>(g.nEntities);
     const auto nListed = *reinterpret_cast<const int32_t*>(g.nEntities - engine::nEntityCount);
-    const auto nCount = (std::min)(nListed, static_cast<int32_t>(engine::nMaxEntities));
+    const auto nCount = (std::min)(nListed, static_cast<int32_t>(g.nMaxEntities));
     const auto* pEye = reinterpret_cast<const float*>(g.nView);
     for (int32_t i = 0; nFirst && i < nCount; ++i)
     {
@@ -1278,7 +1308,7 @@ static void SurfaceCall_Hook(SafetyHookContext& ctx)
 static bool IsSceneEntity(uintptr_t nEntity)
 {
     const auto nFirst = *reinterpret_cast<const uintptr_t*>(g.nEntities);
-    const auto nEnd = nFirst + engine::nEntitySize * engine::nMaxEntities;
+    const auto nEnd = nFirst + engine::nEntitySize * g.nMaxEntities;
     const bool bNoWorld = (*reinterpret_cast<const int32_t*>(g.nRdFlags) & engine::nNoWorldModel) != 0;
     return nFirst && nEntity != g.nWorldEntity && nEntity >= nFirst && nEntity < nEnd && !bNoWorld;
 }

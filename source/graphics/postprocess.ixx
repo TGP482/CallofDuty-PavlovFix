@@ -37,12 +37,18 @@ namespace engine
         uintptr_t nTextures;
         // Just before each surface is submitted; [esp+1C] holds its entity number.
         uintptr_t nSurface;
+        // The surface list's world entity number, ENTITYNUM_WORLD.
+        uint32_t nWorldEntity;
     };
 
     constexpr Addresses kBase{ 0x004CC779, 0x004CCB3B, { 0xA1, 0x48, 0x95, 0x54, 0x01 }, 0x01549950, 0x01549970, 0x015496EC,
-        0x01534630, 0x015345A0, 0x015345A8, 0x004CCAFD };
+        0x01534630, 0x015345A0, 0x015345A8, 0x004CCAFD, 0x7FE };
     constexpr Addresses kUO{ 0x004D78C9, 0x004D7C96, { 0xA1, 0xAC, 0xCB, 0x7B, 0x04 }, 0x047A7690, 0x047A76B0, 0x047A742C,
-        0x047BDF70, 0x047BDEE0, 0x047BDEE8, 0x004D7C58 };
+        0x047BDF70, 0x047BDEE0, 0x047BDEE8, 0x004D7C58, 0x7FE };
+    constexpr Addresses kBaseMP{ 0x004B9399, 0x004B975B, { 0xA1, 0x48, 0x0A, 0x9B, 0x01 }, 0x0199A0F0, 0x0199A110, 0x01999E8C,
+        0x0199BB30, 0x0199BAA0, 0x0199BAA8, 0x004B971D, 0x3FE };
+    constexpr Addresses kUOMP{ 0x004BED79, 0x004BF146, { 0xA1, 0x4C, 0x8B, 0x89, 0x04 }, 0x0489A3B0, 0x0489A3D0, 0x0489A14C,
+        0x04899F10, 0x04899E80, 0x04899E88, 0x004BF108, 0x3FE };
 
     constexpr uint32_t nFogBit = 0x200000;
     constexpr uintptr_t nFogMode = 0x08;
@@ -53,13 +59,12 @@ namespace engine
     constexpr uint8_t bCut[] = { 0x8B, 0x4C, 0x24, 0x14, 0x8B, 0x51, 0x4C, 0x8B, 0x45, 0x4C };
     constexpr uint8_t bSurface[] = { 0x8B, 0x54, 0x24, 0x20, 0x8B, 0x02, 0x8B, 0x08, 0x50 };
     constexpr uintptr_t nEntityLocal = 0x1C;
-    constexpr uint32_t nWorldEntity = 0x7FE;
     constexpr uintptr_t nShaderSort = 0x58;
     constexpr float fLastOpaqueSort = 8.0f;
     constexpr int32_t nNoWorldModel = 1;
 }
 
-static const auto& g = ForGame(engine::kBase, engine::kUO);
+static const auto& g = ForGame(engine::kBase, engine::kUO, engine::kBaseMP, engine::kUOMP);
 
 static constexpr GLenum nFragmentShader   = 0x8B30;
 static constexpr GLenum nVertexShader     = 0x8B31;
@@ -502,7 +507,7 @@ static void Surface_Hook(SafetyHookContext& ctx)
     if (!bAO)
         return;
 
-    const auto bModel = *reinterpret_cast<uint32_t*>(ctx.esp + engine::nEntityLocal) != engine::nWorldEntity;
+    const auto bModel = *reinterpret_cast<uint32_t*>(ctx.esp + engine::nEntityLocal) != g.nWorldEntity;
     if (bModel == bMasking)
         return;
 
