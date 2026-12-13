@@ -98,6 +98,7 @@ workspace "CODPavlovFix"
    includedirs { "external/injector/safetyhook/include" }
    includedirs { "external/injector/zydis" }
    includedirs { "external/inireader" }
+   includedirs { "external/imgui" }
    -- Globbing the submodules silently drops safetyhook and zydis, so list them.
    files { "external/injector/safetyhook/include/safetyhook.hpp" }
    files {
@@ -110,6 +111,13 @@ workspace "CODPavlovFix"
       "external/injector/safetyhook/src/vmt_hook.cpp",
    }
    files { "external/injector/zydis/Zydis.h", "external/injector/zydis/Zydis.c" }
+   files {
+      "external/imgui/imgui.cpp",
+      "external/imgui/imgui_draw.cpp",
+      "external/imgui/imgui_tables.cpp",
+      "external/imgui/imgui_widgets.cpp",
+      "external/imgui/backends/imgui_impl_opengl2.cpp",
+   }
    files { "data/plugins/*.ini" }
 
    characterset ("Unicode")

@@ -3,10 +3,12 @@ module;
 #include <common.hxx>
 #include <FileWatch.hpp>
 #include <variant>
+#include <fstream>
 
 export module settings;
 
 import common;
+import logging;
 
 export enum Pref
 {
@@ -76,7 +78,7 @@ public:
             std::clamp(ini.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
         mPrefs[PREF_BUTTONLAYOUT] = std::clamp(ini.ReadInteger("Controller", "ButtonLayout", 0), 0, 1);
-        mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 1.0f, 10.0f);
+        mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 0.1f, 20.0f);
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
         mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
         mPrefs[PREF_VIBRATION] = std::clamp(ini.ReadInteger("Controller", "Vibration", 1), 0, 1);
@@ -118,4 +120,59 @@ export template<class T>
 void BindFloat(T& target, Pref pref)
 {
     ApplyAndWatch([&target, pref]() { target = PavlovFixSettings.GetFloat(pref); });
+}
+
+// Only the number is swapped, so the line keeps its comment.
+static std::string WithValue(const std::string& line, size_t nEquals, const std::string& value)
+{
+    const auto nComment = line.find("//", nEquals);
+    auto head = line.substr(0, nEquals + 1) + " " + value;
+
+    if (nComment != std::string::npos)
+    {
+        head.resize((std::max)(head.size() + 1, nComment), ' ');
+        head += line.substr(nComment);
+    }
+
+    return head;
+}
+
+// Keys are "Section/Key". Applied ahead of the file watcher, so a vid_restart right after already sees them.
+export void SaveIniValues(const std::map<std::string, std::string>& changes)
+{
+    const auto path = CIniReader("").GetIniPath();
+    std::ifstream in(path);
+    if (!in)
+        return LogWarn("Settings: {} could not be read", path.string());
+
+    std::vector<std::string> aLines;
+    std::string line, section;
+
+    while (std::getline(in, line))
+    {
+        const auto nEquals = line.find('=');
+
+        if (line.starts_with('['))
+            section = line.substr(1, line.find(']') - 1);
+        else if (nEquals != std::string::npos)
+        {
+            auto key = line.substr(0, nEquals);
+            key.erase(key.find_last_not_of(" \t") + 1);
+
+            if (const auto it = changes.find(section + "/" + key); it != changes.end())
+                line = WithValue(line, nEquals, it->second);
+        }
+
+        aLines.push_back(line);
+    }
+
+    in.close();
+
+    std::ofstream out(path, std::ios::trunc);
+    for (const auto& l : aLines)
+        out << l << '\n';
+    out.close();
+
+    PavlovFixSettings.ReadIniSettings();
+    PavlovFix::onIniFileChange().executeAll();
 }

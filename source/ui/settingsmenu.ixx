@@ -2,7 +2,6 @@ module;
 
 #include <common.hxx>
 #include <format>
-#include <fstream>
 #include <cstring>
 
 export module settingsmenu;
@@ -394,56 +393,6 @@ static void Load()
     }
 }
 
-// Only the number is swapped, so the line keeps its comment.
-static std::string WithValue(const std::string& line, size_t nEquals, const std::string& value)
-{
-    const auto nComment = line.find("//", nEquals);
-    auto head = line.substr(0, nEquals + 1) + " " + value;
-
-    if (nComment != std::string::npos)
-    {
-        head.resize((std::max)(head.size() + 1, nComment), ' ');
-        head += line.substr(nComment);
-    }
-
-    return head;
-}
-
-static void WriteIni(const std::map<std::string, std::string>& changes)
-{
-    const auto path = CIniReader("").GetIniPath();
-    std::ifstream in(path);
-    if (!in)
-        return LogWarn("SettingsMenu: {} could not be read", path.string());
-
-    std::vector<std::string> aLines;
-    std::string line, section;
-
-    while (std::getline(in, line))
-    {
-        const auto nEquals = line.find('=');
-
-        if (line.starts_with('['))
-            section = line.substr(1, line.find(']') - 1);
-        else if (nEquals != std::string::npos)
-        {
-            auto key = line.substr(0, nEquals);
-            key.erase(key.find_last_not_of(" \t") + 1);
-
-            if (const auto it = changes.find(section + "/" + key); it != changes.end())
-                line = WithValue(line, nEquals, it->second);
-        }
-
-        aLines.push_back(line);
-    }
-
-    in.close();
-
-    std::ofstream out(path, std::ios::trunc);
-    for (const auto& l : aLines)
-        out << l << '\n';
-}
-
 static void Save()
 {
     std::map<std::string, std::string> changes;
@@ -474,11 +423,8 @@ static void Save()
     if (changes.empty())
         return;
 
-    WriteIni(changes);
+    SaveIniValues(changes);
 
-    // Ahead of the file watcher, so an Apply's vid_restart already sees the new values.
-    PavlovFixSettings.ReadIniSettings();
-    PavlovFix::onIniFileChange().executeAll();
     std::string szSaved;
     for (const auto& [szKey, szValue] : changes)
         szSaved += std::format(" {}={}", szKey, szValue);

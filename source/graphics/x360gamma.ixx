@@ -171,6 +171,8 @@ static BOOL WINAPI WglSwapBuffers_Hook(HDC hDC)
     if (bEnabled)
         Apply(hDC);
 
+    // After the gamma pass, so it leaves the F10 panel alone.
+    PavlovFix::onPresentEvent().executeAll();
     return WglSwapBuffersHook.stdcall<BOOL>(hDC);
 }
 

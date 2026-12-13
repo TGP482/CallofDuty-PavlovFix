@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <stacktrace>
+#include <atomic>
 
 export module common;
 
@@ -33,7 +34,16 @@ public:
     static Event& onInitEvent() { static Event e; return e; }
     static Event& onIniFileChange() { static Event e; return e; }
     static Event& onShutdownEvent() { static Event e; return e; }
+    // Last thing before each wglSwapBuffers, with the game's context current.
+    static Event& onPresentEvent() { static Event e; return e; }
 };
+
+// Set while the F10 panel holds the keyboard, mouse and pad.
+export inline std::atomic<bool>& GameInputBlocked()
+{
+    static std::atomic<bool> bBlocked = false;
+    return bBlocked;
+}
 
 // Applies a setting now and again on every ini re-read.
 export inline void ApplyAndWatch(std::function<void()> fn)

@@ -208,6 +208,7 @@ namespace engine
 
     constexpr int32_t nExecAppend = 2;
     constexpr int32_t nEventKey   = 1;
+    constexpr int32_t nEventChar  = 2;
     constexpr int32_t nEventMouse = 3;
 
     constexpr int32_t nKeyEnter      = 13;
@@ -233,7 +234,7 @@ using fnXInputSetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
 static fnXInputGetState pXInputGetState = nullptr;
 static fnXInputSetState pXInputSetState = nullptr;
 
-enum Button
+export enum Button
 {
     BTN_A, BTN_B, BTN_X, BTN_Y,
     BTN_LB, BTN_RB, BTN_LT, BTN_RT,
@@ -250,7 +251,7 @@ static constexpr WORD aXInputBits[BTN_COUNT] =
     XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
 };
 
-struct PadState
+export struct PadState
 {
     uint16_t nButtons;
     float fLeftX, fLeftY, fRightX, fRightY;
@@ -259,6 +260,12 @@ struct PadState
 
 static std::mutex mutexPad;
 static PadState padShared{};
+
+export PadState LatestPad()
+{
+    std::scoped_lock lock(mutexPad);
+    return padShared;
+}
 
 static constexpr float fVibrationScale = 1.5f;
 static constexpr float fAdsSensitivity = 0.6f;
@@ -455,6 +462,26 @@ export void QueueEvent(int32_t nType, int32_t nValue, int32_t nValue2)
         call pFunction
         add esp, 0x14
     }
+}
+
+static void __cdecl SkipEvent()
+{
+}
+
+// While the F10 panel holds input, presses, typed characters and mouse motion are dropped. Releases
+// still go through, so nothing stays held behind it.
+static void SysQueEvent_Hook(SafetyHookContext& ctx)
+{
+    if (!GameInputBlocked())
+        return;
+
+    // Return address first, then type, value and value2.
+    const auto* pArgs = reinterpret_cast<const int32_t*>(ctx.esp);
+    const auto nType = pArgs[1];
+    const auto bPress = nType == engine::nEventKey && pArgs[3] != 0;
+
+    if (bPress || nType == engine::nEventChar || nType == engine::nEventMouse)
+        ctx.eip = reinterpret_cast<uintptr_t>(&SkipEvent);
 }
 
 static void Tap(int32_t nKey)
@@ -934,6 +961,7 @@ static void __cdecl MenuHandleKey_Hook(void* pMenu, int32_t nKey, int32_t nDown)
 
 static SafetyHookInline InFrameHook{};
 static SafetyHookInline JoystickMoveHook{};
+static SafetyHookMid SysQueEventHook{};
 
 static void __cdecl InFrame_Hook()
 {
@@ -943,6 +971,15 @@ static void __cdecl InFrame_Hook()
     {
         std::scoped_lock lock(mutexPad);
         state = padShared;
+    }
+
+    if (GameInputBlocked())
+    {
+        if (nHeldGameButtons)
+            ReleaseGameButtons();
+
+        nHeldButtons = ApplyLayout(state.nButtons);
+        return;
     }
 
     if (!state.bConnected)
@@ -1067,6 +1104,7 @@ static void InstallHooks()
 
     InFrameHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nInFrame), InFrame_Hook);
     JoystickMoveHook = safetyhook::create_inline(reinterpret_cast<void*>(engine::g.nJoystickMove), JoystickMove_Hook);
+    SysQueEventHook = safetyhook::create_mid(reinterpret_cast<void*>(engine::g.nSysQueEvent), SysQueEvent_Hook);
 }
 
 static void HookUi()

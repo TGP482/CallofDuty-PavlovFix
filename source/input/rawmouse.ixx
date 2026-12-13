@@ -44,6 +44,7 @@ namespace mouse
 
 static std::atomic<int32_t> nAccumX = 0;
 static std::atomic<int32_t> nAccumY = 0;
+static std::atomic<int32_t> nAccumWheel = 0;
 static std::atomic<bool> bRawReady = false;
 
 static SafetyHookInline MouseMoveHook{};
@@ -66,12 +67,21 @@ static LRESULT CALLBACK WndProc(HWND hWindow, UINT nMessage, WPARAM wParam, LPAR
                 nAccumY += input.data.mouse.lLastY;
             }
 
+            if (input.data.mouse.usButtonFlags & RI_MOUSE_WHEEL)
+                nAccumWheel += static_cast<SHORT>(input.data.mouse.usButtonData);
+
             if (input.data.mouse.lLastX || input.data.mouse.lLastY || input.data.mouse.usButtonFlags)
                 SetPadActive(false);
         }
     }
 
     return DefWindowProcW(hWindow, nMessage, wParam, lParam);
+}
+
+// 120 a notch.
+export int32_t TakeMouseWheel()
+{
+    return nAccumWheel.exchange(0);
 }
 
 // Not the game's window: it owns that window procedure and recreates the window on a vid_restart,
@@ -102,6 +112,14 @@ static void InputThread()
 // edges while the game holds it; only the deltas change source.
 static void __cdecl MouseMove_Hook()
 {
+    // The F10 panel's pointer moves freely, and nothing builds up for the view behind it.
+    if (GameInputBlocked())
+    {
+        nAccumX = 0;
+        nAccumY = 0;
+        return;
+    }
+
     const auto nCentreX = *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreX);
     const auto nCentreY = *reinterpret_cast<int32_t*>(mouse::g.nWindowCentreY);
     SetCursorPos(nCentreX, nCentreY);
