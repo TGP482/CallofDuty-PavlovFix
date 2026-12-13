@@ -24,7 +24,8 @@ namespace mouse
         size_t nMouseMoveSize;
     };
 
-    // United Offensive encodes the same prologue's LEA EAX,[ESP] in three bytes instead of four.
+    // United Offensive encodes the same prologue's LEA EAX,[ESP] in three bytes instead of four, in
+    // multiplayer too.
     static constexpr GameAddresses kBase
     {
         0x00450640, 0x008D6118, 0x008D5FA8,
@@ -37,7 +38,19 @@ namespace mouse
         { 0x83, 0xEC, 0x08, 0x8D, 0x04, 0x24, 0x50, 0xFF, 0x15 }, 9,
     };
 
-    static const auto& g = ForGame(kBase, kUO);
+    static constexpr GameAddresses kBaseMP
+    {
+        0x00466B70, 0x0093B398, 0x0093B228,
+        { 0x83, 0xEC, 0x08, 0x8D, 0x44, 0x24, 0x00, 0x50, 0xFF, 0x15 }, 10,
+    };
+
+    static constexpr GameAddresses kUOMP
+    {
+        0x00469C20, 0x009CDBB8, 0x009CDA48,
+        { 0x83, 0xEC, 0x08, 0x8D, 0x04, 0x24, 0x50, 0xFF, 0x15 }, 9,
+    };
+
+    static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
     constexpr int32_t nEventMouse = 3;
 }

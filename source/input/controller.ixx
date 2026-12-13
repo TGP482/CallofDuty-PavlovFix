@@ -42,6 +42,10 @@ namespace cgame
 
         uintptr_t nSnapshot;
         size_t nSnapClient;
+        // entityState number, a short in single player and an int up front in multiplayer.
+        size_t nStateNumber;
+        // Snapshot health, multiplayer only: there the server is not in this process.
+        size_t nSnapHealth;
 
         uint8_t bDamageFeedback[7];
         uint8_t bEntityEvent[13];
@@ -60,7 +64,7 @@ namespace cgame
         0x0001E510,
         0x000169E0, Eax, Edi,
         0x0011E0B4, 0xA8,
-        0x0010B8A8, 0xA4,
+        0x0010B8A8, 0xA4, 0x06, 0,
         { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
         { 0x83, 0xEC, 0x14, 0x85, 0xFF, 0x53, 0x55, 0x56, 0x8B, 0xF0 }, 10,
         0x9F, 0xA1,
@@ -73,7 +77,7 @@ namespace cgame
         0x00025BA0,
         0x00018170, Ecx, Eax,
         0x0026D9E4, 0xD0,
-        0x00259548, 0xCC,
+        0x00259548, 0xCC, 0x06, 0,
         { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
         { 0x83, 0xEC, 0x18, 0x53, 0x55, 0x56, 0x57, 0x8B, 0xF8, 0x85, 0xFF, 0x8B, 0xF1 }, 13,
         0xA3, 0xA6,
@@ -81,12 +85,37 @@ namespace cgame
         0xAD, 0xAF,
     };
 
-    static const auto& g = ForGame(kBase, kUO);
+    // Multiplayer keeps the event numbers of its own game's single player.
+    static constexpr GameAddresses kBaseMP
+    {
+        0x00029B60,
+        0x0001EE90, Eax, Edi,
+        0x0020AF14, 0xB8,
+        0x001E5F20, 0xB8, 0x00, 0x100,
+        { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
+        { 0x83, 0xEC, 0x14, 0x85, 0xFF, 0x53, 0x55, 0x56, 0x8B, 0xF0 }, 10,
+        0x9F, 0xA1,
+        0xA4, 0xA6,
+        0xA8, 0xAA,
+    };
 
-    constexpr size_t nStateNumber = 0x06;
+    static constexpr GameAddresses kUOMP
+    {
+        0x00034AC0,
+        0x00022810, Ecx, Eax,
+        0x004831C4, 0xE0,
+        0x00459160, 0xE0, 0x00, 0x128,
+        { 0x83, 0xEC, 0x34, 0xDB, 0x44, 0x24, 0x40 },
+        { 0x83, 0xEC, 0x18, 0x53, 0x55, 0x56, 0x57, 0x8B, 0xF8, 0x85, 0xFF, 0x8B, 0xF1 }, 13,
+        0xA3, 0xA6,
+        0xA9, 0xAB,
+        0xAD, 0xAF,
+    };
+
+    static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 }
 
-// The player is entity 0 in single player, and the server lives in this process.
+// The player is entity 0 in single player, and the server lives in this process. Not in multiplayer.
 namespace game
 {
     struct GameAddresses
@@ -97,20 +126,33 @@ namespace game
 
     static constexpr GameAddresses kBase{ 0x0012FA80, 0x1D8 };
     static constexpr GameAddresses kUO{ 0x001549C0, 0x1E0 };
+    static constexpr GameAddresses kNone{};
 
-    static const auto& g = ForGame(kBase, kUO);
+    static const auto& g = ForGame(kBase, kUO, kNone, kNone);
 }
 
 namespace ui
 {
+    // Item_ListBox_HandleKey takes the item in edi and cdecl(key, down, force) in single player.
+    // Multiplayer moves the item to ecx and the key to eax and keeps cdecl(down, force), United
+    // Offensive's cdecl(force) alone.
+    enum class ListBoxCall
+    {
+        ItemInEdi,
+        DownAndForce,
+        ForceOnly,
+    };
+
     struct GameAddresses
     {
         // UI_SetActiveMenu opens "pregame" for id 7 and "briefing" for id 15, the two halves of the
         // click to start page. Neither has a focusable item, so only a click reaches them.
+        // Multiplayer has no such page.
         uintptr_t nActiveMenu;
 
         uintptr_t nMenuHandleKey;     // cdecl(menu, key, down)
-        uintptr_t nListBoxHandleKey;  // item in edi, cdecl(key, down, force)
+        uintptr_t nListBoxHandleKey;
+        ListBoxCall eListBoxCall;
         uintptr_t nRunScript;         // script in edx, cdecl(item)
 
         size_t nMenuItemCount;
@@ -124,18 +166,32 @@ namespace ui
     static constexpr GameAddresses kBase
     {
         0x001BD394,
-        0x00011E20, 0x00010430, 0x0000F750,
+        0x00011E20, 0x00010430, ListBoxCall::ItemInEdi, 0x0000F750,
         0xC0, 0x510, 0x48, 0xC8, 0x254, 0xE0,
     };
 
     static constexpr GameAddresses kUO
     {
         0x001BE418,
-        0x000123F0, 0x00010950, 0x0000FCD0,
+        0x000123F0, 0x00010950, ListBoxCall::ItemInEdi, 0x0000FCD0,
         0xC4, 0x520, 0x4C, 0xCC, 0x258, 0xE0,
     };
 
-    static const auto& g = ForGame(kBase, kUO);
+    static constexpr GameAddresses kBaseMP
+    {
+        0,
+        0x00014210, 0x000126D0, ListBoxCall::DownAndForce, 0x000119F0,
+        0xC0, 0x50C, 0x48, 0xC8, 0x254, 0xE0,
+    };
+
+    static constexpr GameAddresses kUOMP
+    {
+        0,
+        0x00016C00, 0x00014FE0, ListBoxCall::ForceOnly, 0x00014230,
+        0xC0, 0x510, 0x48, 0xC8, 0x254, 0xE0,
+    };
+
+    static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
     constexpr int32_t nMenuPregame = 7;
     constexpr int32_t nMenuBriefing = 15;
@@ -163,8 +219,10 @@ namespace engine
 
         uintptr_t nViewAngles;       // float[3], pitch yaw roll
         uintptr_t nKeyCatchers;      // nonzero while a menu or the console owns input
-        uintptr_t nClientState;      // 3 and 4 are the video and the briefing page
-        uintptr_t nCameraActive;     // nonzero while a scripted camera owns the view
+        uintptr_t nClientState;
+        int32_t nStateVideo;
+        int32_t nStateBriefing;      // -1 in multiplayer, which has none
+        uintptr_t nCameraActive;     // nonzero while a scripted camera owns the view, 0 for none
         uintptr_t nFrameTime;        // cls.frametime, milliseconds
         uintptr_t nYawSpeedCvar;
         uintptr_t nPitchSpeedCvar;
@@ -178,7 +236,7 @@ namespace engine
     static constexpr GameAddresses kBase
     {
         0x00450870, 0x0040A900, 0x00420AC0, 0x004522E0,
-        0x0142F304, 0x01439264, 0x01439260, 0x0142F314, 0x01439380, 0x01423C54, 0x01423C6C,
+        0x0142F304, 0x01439264, 0x01439260, 3, 4, 0x0142F314, 0x01439380, 0x01423C54, 0x01423C6C,
         { 0xE8, 0x7B, 0x02, 0x00, 0x00, 0xA1, 0x24, 0x61, 0x8D, 0x00 },
         { 0xA1, 0x70, 0x3C, 0x42, 0x01, 0x8B, 0x50, 0x20, 0xA1, 0x90, 0xCE, 0x86, 0x00 },
         { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
@@ -188,23 +246,41 @@ namespace engine
     static constexpr GameAddresses kUO
     {
         0x00452B30, 0x0040B6F0, 0x00421FB0, 0x00454590,
-        0x0483736C, 0x04842104, 0x04842100, 0x0483737C, 0x04842220, 0x048CD5AC, 0x048CD5C8,
+        0x0483736C, 0x04842104, 0x04842100, 3, 4, 0x0483737C, 0x04842220, 0x048CD5AC, 0x048CD5C8,
         { 0xE8, 0x6B, 0x02, 0x00, 0x00, 0xA1, 0xE4, 0xF7, 0x8E, 0x00 },
         { 0xA1, 0xCC, 0xD5, 0x8C, 0x04, 0x8B, 0x50, 0x20, 0xA1, 0xD0, 0x9F, 0x87, 0x00 },
         { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
         { 0x8B, 0x0D, 0x20, 0xE2, 0x7B, 0x04, 0x8B, 0x15, 0x44, 0xFA, 0x7B, 0x04 },
     };
 
-    static const auto& g = ForGame(kBase, kUO);
+    // Multiplayer plays videos at state 7 and never moves the camera for a script.
+    static constexpr GameAddresses kBaseMP
+    {
+        0x00466DA0, 0x0040BC40, 0x0042A180, 0x00468930,
+        0x01493BE0, 0x015B8AA4, 0x015B8AA0, 7, -1, 0, 0x015B8BBC, 0x01488814, 0x01488830,
+        { 0xE8, 0x7B, 0x02, 0x00, 0x00, 0xA1, 0xA4, 0xB3, 0x93, 0x00 },
+        { 0xA1, 0x34, 0x88, 0x48, 0x01, 0x8B, 0x50, 0x20, 0xA1, 0x40, 0xBB, 0x8B, 0x00 },
+        { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
+        { 0x8B, 0x0D, 0x1C, 0x45, 0x99, 0x01, 0x8B, 0x15, 0x24, 0x5D, 0x99, 0x01 },
+    };
+
+    static constexpr GameAddresses kUOMP
+    {
+        0x00469E50, 0x0040C210, 0x0042BCF0, 0x0046BA10,
+        0x0496379C, 0x04AD3D64, 0x04AD3D60, 7, -1, 0, 0x04AD3E7C, 0x04E1CBCC, 0x04E1CBE8,
+        { 0xE8, 0x6B, 0x02, 0x00, 0x00, 0xA1, 0xC4, 0xDB, 0x9C, 0x00 },
+        { 0xA1, 0xEC, 0xCB, 0xE1, 0x04, 0x8B, 0x50, 0x20, 0xA1, 0xE0, 0xDE, 0x8C, 0x00 },
+        { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00, 0x74, 0x2D },
+        { 0x8B, 0x0D, 0x40, 0xBC, 0x89, 0x04, 0x8B, 0x15, 0x64, 0xD4, 0x89, 0x04 },
+    };
+
+    static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
     constexpr size_t nCvarValue = 0x1C;
 
     // usercmd_t forwardmove and rightmove, signed bytes.
     constexpr size_t nCmdForward = 0x14;
     constexpr size_t nCmdRight = 0x15;
-
-    constexpr int32_t nStateVideo = 3;
-    constexpr int32_t nStateBriefing = 4;
 
     constexpr int32_t nExecAppend = 2;
     constexpr int32_t nEventKey   = 1;
@@ -318,6 +394,15 @@ static uintptr_t nUiBase = 0;
 // Nothing rumbles while dead or while a scripted camera has the view.
 static bool CanRumble()
 {
+    if (IsMultiplayer())
+    {
+        if (!nCgameBase)
+            return false;
+
+        const auto pSnapshot = *reinterpret_cast<uint8_t**>(nCgameBase + cgame::g.nSnapshot);
+        return pSnapshot && *reinterpret_cast<int32_t*>(pSnapshot + cgame::g.nSnapHealth) > 0;
+    }
+
     if (*reinterpret_cast<int32_t*>(engine::g.nCameraActive) != 0)
         return false;
 
@@ -652,7 +737,7 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
 // reaches it. Nothing else in the menus gets a synthetic click.
 static bool IsPregame()
 {
-    if (!nUiBase)
+    if (!nUiBase || !ui::g.nActiveMenu)
         return false;
 
     const auto nMenu = *reinterpret_cast<int32_t*>(nUiBase + ui::g.nActiveMenu);
@@ -761,7 +846,7 @@ static void EntityEvent_Hook(SafetyHookContext& ctx)
         return;
 
     const auto pState = reinterpret_cast<uint8_t*>(nState);
-    if (*reinterpret_cast<uint16_t*>(pState + cgame::nStateNumber) !=
+    if (*reinterpret_cast<uint16_t*>(pState + cgame::g.nStateNumber) !=
         *reinterpret_cast<uint32_t*>(pSnapshot + cgame::g.nSnapClient))
         return;
 
@@ -828,6 +913,33 @@ static bool HasFocusedItem(void* pMenu)
 static void ListBoxKey(void* pItem, int32_t nKey)
 {
     const uintptr_t pFunction = nUiBase + ui::g.nListBoxHandleKey;
+
+    if (ui::g.eListBoxCall == ui::ListBoxCall::DownAndForce)
+    {
+        __asm
+        {
+            mov ecx, pItem
+            mov eax, nKey
+            push 1
+            push 1
+            call pFunction
+            add esp, 8
+        }
+        return;
+    }
+
+    if (ui::g.eListBoxCall == ui::ListBoxCall::ForceOnly)
+    {
+        __asm
+        {
+            mov ecx, pItem
+            mov eax, nKey
+            push 1
+            call pFunction
+            add esp, 4
+        }
+        return;
+    }
 
     __asm
     {
@@ -999,7 +1111,7 @@ static void __cdecl InFrame_Hook()
     // CL_KeyEvent only turns a key into the skip during a video or the briefing page when it is
     // below 0x80 or the left mouse button, so the pad borrows that one. Checked ahead of the menu
     // split because the briefing page is drawn with the menus holding input.
-    if (nState == engine::nStateVideo || nState == engine::nStateBriefing)
+    if (nState == engine::g.nStateVideo || nState == engine::g.nStateBriefing)
     {
         if ((nButtons & ~nHeldButtons) & nSkipButtons)
             Tap(engine::nKeyMouse1);

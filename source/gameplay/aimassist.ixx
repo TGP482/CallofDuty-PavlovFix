@@ -93,7 +93,10 @@ static constexpr GameAddresses kUO
     0x001549C0, 0x00107F18, 0x0E4, 0x10C, 0x110, 0x11C, 0x12D, 0x1E0, 0x64, 0x60,
 };
 
-static const auto& g = ForGame(kBase, kUO);
+// Single player only: in multiplayer the targets would be other people.
+static constexpr GameAddresses kNone{};
+
+static const auto& g = ForGame(kBase, kUO, kNone, kNone);
 
 // CoD2 defaults, in 640x480 virtual pixels for the regions and degrees per second elsewhere.
 static constexpr float fSlowdownWidth = 120.0f;
@@ -428,7 +431,7 @@ static void Update(float fDelta, float fYawDeflection, bool bSnapPressed)
     Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
 
     const auto nBase = CgameBase();
-    if (!bAimAssist || !nBase || fDelta <= 0.0f)
+    if (!bAimAssist || IsMultiplayer() || !nBase || fDelta <= 0.0f)
     {
         Result.fPitchScale = Result.fYawScale = 1.0f;
         nSnapTarget = -1;
