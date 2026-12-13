@@ -103,11 +103,13 @@ struct Range
     int32_t nStep;
     int32_t nDivisor;
     bool bShowDefault;
+    const char* szSuffix = "";
 };
 
 static constexpr Range FovRange{ 45, 140, 1, 1, true };
 static constexpr Range SensitivityRange{ 1, 200, 1, 10, false };
 static constexpr Range ScaleRange{ 20, 200, 5, 1, false };
+static constexpr Range VibrationRange{ 0, 200, 10, 1, true, "%" };
 
 struct IniKey
 {
@@ -186,8 +188,8 @@ static const Row aControllerRows[] =
       .ePref = PREF_INVERTXAXIS, .fDefault = 0, .aChoices = aOnOff },
     { .eKind = Kind::Choices, .szLabel = "INVERT Y AXIS", .ini = { "Controller", "InvertYAxis" },
       .ePref = PREF_INVERTYAXIS, .fDefault = 0, .aChoices = aOnOff },
-    { .eKind = Kind::Choices, .szLabel = "VIBRATION", .ini = { "Controller", "Vibration" },
-      .ePref = PREF_VIBRATION, .fDefault = 1, .aChoices = aOnOff },
+    { .eKind = Kind::Range, .szLabel = "VIBRATION STRENGTH", .ini = { "Controller", "Vibration" },
+      .ePref = PREF_VIBRATION, .fDefault = 100, .range = VibrationRange },
     { .eKind = Kind::Choices, .szLabel = "AIM ASSIST", .ini = { "Controller", "AimAssist" },
       .ePref = PREF_AIMASSIST, .fDefault = 1, .aChoices = aOnOff },
 };
@@ -267,6 +269,7 @@ static float RowValue(const Row& row)
 static std::string RangeText(const Row& row, float fValue)
 {
     auto text = row.range.nDivisor > 1 ? std::format("{:.1f}", fValue) : std::format("{}", fValue);
+    text += row.range.szSuffix;
     if (row.range.bShowDefault && fValue == row.fDefault)
         text += " (DEFAULT)";
 

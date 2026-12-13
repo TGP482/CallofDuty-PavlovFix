@@ -56,11 +56,11 @@ struct Page
     std::vector<Row> aRows;
 };
 
-static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep)
+static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep, const char* szSuffix = "")
 {
     Choices a;
     for (auto i = nFirst; i <= nLast; i += nStep)
-        a.emplace_back(std::to_string(i), static_cast<float>(i));
+        a.emplace_back(std::to_string(i) + szSuffix, static_cast<float>(i));
     return a;
 }
 
@@ -94,7 +94,7 @@ static std::vector<Page> aPages =
         { "Look Sensitivity:", "Controller", "LookSensitivity", PREF_LOOKSENSITIVITY, Kind::List, Steps(1, 10, 1) },
         { "Invert X Axis:", "Controller", "InvertXAxis", PREF_INVERTXAXIS, Kind::YesNo },
         { "Invert Y Axis:", "Controller", "InvertYAxis", PREF_INVERTYAXIS, Kind::YesNo },
-        { "Vibration:", "Controller", "Vibration", PREF_VIBRATION, Kind::YesNo },
+        { "Vibration Strength:", "Controller", "Vibration", PREF_VIBRATION, Kind::List, Steps(0, 200, 10, "%") },
         { "Aim Assist:", "Controller", "AimAssist", PREF_AIMASSIST, Kind::YesNo },
     } },
     { "pavlovfix_general", "General", {

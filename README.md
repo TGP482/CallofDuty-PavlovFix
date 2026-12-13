@@ -109,7 +109,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Button Layout** - Default, or the triggers and stick clicks swapped with each other.
 - **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
 - **Invert Axis** - Inverts gamepad look on either axis independently.
-- **Vibration** - Rumble when firing, melee or taking damage.
+- **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
 - **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights, similar to Call of Duty 2.
 
 ### General

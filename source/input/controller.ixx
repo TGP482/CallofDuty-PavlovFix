@@ -277,7 +277,7 @@ static std::atomic<int32_t> nButtonLayout = 0;
 static std::atomic<float> fSensitivity = 5.0f;
 static std::atomic<bool> bInvertX = false;
 static std::atomic<bool> bInvertY = false;
-static std::atomic<bool> bVibration = true;
+static std::atomic<int32_t> nVibration = 100;
 
 // Last device touched. Mouse and keyboard clear it.
 static std::atomic<bool> bPadActive = false;
@@ -302,9 +302,10 @@ static void SetVibration(float fLeft, float fRight)
     if (!pXInputSetState)
         return;
 
-    const auto Motor = [](float f)
+    const auto fStrength = fVibrationScale * nVibration / 100.0f;
+    const auto Motor = [fStrength](float f)
     {
-        return static_cast<WORD>(std::clamp(f * fVibrationScale, 0.0f, 1.0f) * 65535.0f);
+        return static_cast<WORD>(std::clamp(f * fStrength, 0.0f, 1.0f) * 65535.0f);
     };
 
     XINPUT_VIBRATION vibration{ Motor(fLeft), Motor(fRight) };
@@ -326,7 +327,7 @@ static bool CanRumble()
 
 static void Rumble(float fLeft, float fRight, uint32_t nMilliseconds)
 {
-    if (!bVibration || !bPadActive || !CanRumble())
+    if (!nVibration || !bPadActive || !CanRumble())
         return;
 
     nRumbleUntil = GetTickCount64() + nMilliseconds;
@@ -1150,7 +1151,7 @@ public:
             BindFloat(fSensitivity, PREF_LOOKSENSITIVITY);
             BindBool(bInvertX, PREF_INVERTXAXIS);
             BindBool(bInvertY, PREF_INVERTYAXIS);
-            BindBool(bVibration, PREF_VIBRATION);
+            BindInt(nVibration, PREF_VIBRATION);
 
             std::thread(InstallHooks).detach();
 
