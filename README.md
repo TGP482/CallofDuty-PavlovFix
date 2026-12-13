@@ -7,7 +7,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 ### Game Setup
 - After downloading Call of Duty: Pavlov Fix, extract the contents to your Call of Duty directory and overwrite all existing files when prompted.
 - You can adjust the mod settings inside the in-game options menu whilst the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default. They can also be adjusted inside `CODPavlovFix.ini` located in the `plugins` folder.
-- Both the base game and the United Offensive expansion are supported, as well as the United Fronts mod, with the same settings applying to each.
+- Both the base game and the United Offensive expansion are supported in single player and multiplayer, as well as the United Fronts mod, with the same settings applying to each.
   <img width="3840" height="2160" alt="202610~1" src="https://github.com/user-attachments/assets/f76143df-77e0-4496-bd0b-c6f88b543401" />
 
 

@@ -215,9 +215,6 @@ export inline const wchar_t* UiDll()
 }
 
 export template<class T>
-const T& ForGame(const T& base, const T& uo) { return IsUnitedOffensive() ? uo : base; }
-
-export template<class T>
 const T& ForGame(const T& base, const T& uo, const T& baseMp, const T& uoMp)
 {
     if (IsMultiplayer())
