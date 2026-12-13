@@ -181,12 +181,49 @@ export inline bool IsUnitedOffensive()
     return bUO;
 }
 
-export inline const wchar_t* GameDll() { return IsUnitedOffensive() ? L"uo_gamex86.dll" : L"gamex86.dll"; }
-export inline const wchar_t* CgameDll() { return IsUnitedOffensive() ? L"uo_cgamex86.dll" : L"cgamex86.dll"; }
-export inline const wchar_t* UiDll() { return IsUnitedOffensive() ? L"uo_uix86.dll" : L"uix86.dll"; }
+// CoDMP.exe and CoDUOMP.exe, which load their own _mp dlls from the game folder.
+export inline bool IsMultiplayer()
+{
+    static const bool bMP = []()
+    {
+        const auto szName = GetExeModuleName<std::string>();
+        return szName.find("MP") != std::string::npos || szName.find("mp") != std::string::npos;
+    }();
+
+    return bMP;
+}
+
+export inline const wchar_t* GameDll()
+{
+    if (IsMultiplayer())
+        return IsUnitedOffensive() ? L"uo_game_mp_x86.dll" : L"game_mp_x86.dll";
+    return IsUnitedOffensive() ? L"uo_gamex86.dll" : L"gamex86.dll";
+}
+
+export inline const wchar_t* CgameDll()
+{
+    if (IsMultiplayer())
+        return IsUnitedOffensive() ? L"uo_cgame_mp_x86.dll" : L"cgame_mp_x86.dll";
+    return IsUnitedOffensive() ? L"uo_cgamex86.dll" : L"cgamex86.dll";
+}
+
+export inline const wchar_t* UiDll()
+{
+    if (IsMultiplayer())
+        return IsUnitedOffensive() ? L"uo_ui_mp_x86.dll" : L"ui_mp_x86.dll";
+    return IsUnitedOffensive() ? L"uo_uix86.dll" : L"uix86.dll";
+}
 
 export template<class T>
 const T& ForGame(const T& base, const T& uo) { return IsUnitedOffensive() ? uo : base; }
+
+export template<class T>
+const T& ForGame(const T& base, const T& uo, const T& baseMp, const T& uoMp)
+{
+    if (IsMultiplayer())
+        return IsUnitedOffensive() ? uoMp : baseMp;
+    return IsUnitedOffensive() ? uo : base;
+}
 
 export inline bool Matches(uintptr_t nAddress, const void* pBytes, size_t nLength)
 {
