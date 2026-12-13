@@ -34,6 +34,7 @@ namespace engine
 
         // The message window restore copies only the saved line width into a grid row, so a row that
         // is now wider keeps whatever was printed there before. Cleared here the way a linefeed does.
+        // Single player only, as are the objectives and the hud.menu layout below.
         uintptr_t nRestoreLine;
         uintptr_t nRestoreCheck;
         uint8_t bRestoreLine[8];
@@ -57,6 +58,8 @@ namespace engine
         uintptr_t nMenuPaintAll;
         uint8_t bMenuPaintAll[7];
         uintptr_t nHudElements;
+        uintptr_t nHudElementsCheck;
+        uint8_t bHudElements[6];
 
         // Takes its argument in eax, so it is bracketed rather than wrapped.
         uintptr_t nObjectivesBegin;
@@ -66,6 +69,8 @@ namespace engine
         // closing setcolor every path that drew anything reaches.
         uintptr_t nCrosshairBegin;
         uintptr_t nCrosshairEnd;
+        uint8_t bCrosshairBegin[8];
+        uint8_t bCrosshairEnd[6];
 
         // Menu_UpdatePosition, and which register it takes the menu in.
         uintptr_t nMenuUpdatePosition;
@@ -87,8 +92,10 @@ namespace engine
         uintptr_t nElementDraw;
         bool bElementInEcx;
 
-        // call re.DrawStretchPic in CL_UISystemCalls, esp on the nine arguments.
+        // call re.DrawStretchPic in CL_UISystemCalls, esp on the nine arguments, and the three
+        // pushes ahead of it. United Offensive's multiplayer calls a wrapper with the same nine.
         uintptr_t nUiStretchPic;
+        uint8_t bUiStretchPic[5];
     };
 
     constexpr Addresses kBase
@@ -98,14 +105,14 @@ namespace engine
         0x00408EB0, 0x00408EA8, { 0x8D, 0x14, 0x55, 0xA4, 0x35, 0x40, 0x01, 0x52 }, 0x014235B4,
         0x004CE71A, 0x004CE716,
         0x125668, 0x125734, 0x125738, 0x264,
-        0x3D3E0, { 0x83, 0xEC, 0x10, 0x85, 0xC0, 0x74, 0x0C }, 0x186F0,
+        0x3D3E0, { 0x83, 0xEC, 0x10, 0x85, 0xC0, 0x74, 0x0C }, 0x186F0, 5, { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 },
         0x1F570, 0x1F88A,
-        0x100BE, 0x1064C,
+        0x100BE, 0x1064C, { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 }, { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 },
         0x34670, { 0x83, 0xEC, 0x08, 0x85, 0xF6, 0x74, 0x6A, 0x8B, 0x06, 0x8B, 0x4E, 0x04 }, false,
         0x246380, 0xCEB20, 0x910, 0xC0, 0x510, 0xE0,
         0xF8A4, { 0xE8, 0x27, 0x35, 0x01, 0x00 },
         0x18570, false,
-        0x00410E50,
+        0x00410E50, { 0x52, 0x50, 0x51, 0xFF, 0x15 },
     };
 
     constexpr Addresses kUO
@@ -115,30 +122,59 @@ namespace engine
         0x0040990C, 0x00409904, { 0x8D, 0x14, 0x55, 0x04, 0xD6, 0x8C, 0x04, 0x52 }, 0x048ED614,
         0x004D9926, 0x004D9922,
         0x275DF0, 0x275EC0, 0x275EC4, 0x2C0,
-        0x46760, { 0x83, 0xEC, 0x34, 0x85, 0xC0, 0x74, 0x0C }, 0x1FAC0,
+        0x46760, { 0x83, 0xEC, 0x34, 0x85, 0xC0, 0x74, 0x0C }, 0x1FAC0, 5, { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 },
         0x26CB0, 0x26FCA,
-        0x119E6, 0x11F7C,
+        0x119E6, 0x11F7C, { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 }, { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 },
         0x3D110, { 0x51, 0x57, 0x33, 0xFF, 0x3B, 0xCF, 0x0F, 0x84, 0x8A, 0x00, 0x00, 0x00 }, true,
         0x13F0E0, 0x13D4F8, 0x920, 0xC4, 0x520, 0xE4,
         0x111EE, { 0xE8, 0x7D, 0x95, 0x01, 0x00 },
         0x1F950, true,
-        0x0041205B,
+        0x0041205B, { 0x52, 0x50, 0x51, 0xFF, 0x15 },
+    };
+
+    constexpr Addresses kBaseMP
+    {
+        0x004B98A7,
+        0x00401F40,
+        0, 0, {}, 0,
+        0x004BB3FA, 0x004BB3F6,
+        0x20D238, 0x20D340, 0x20D344, 0x264,
+        0x4C9F0, { 0x83, 0xEC, 0x14, 0x85, 0xC0, 0x74, 0x0C }, 0x20C10, 0, { 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00 },
+        0, 0,
+        0x17921, 0x17EBC, { 0x8D, 0x74, 0x24, 0x20, 0x8D, 0x7C, 0x24, 0x24 }, { 0x6A, 0x00, 0x6A, 0x48, 0xFF, 0x15 },
+        0, {}, false,
+        0, 0, 0, 0, 0, 0,
+        0x171A4, { 0xE8, 0x77, 0xB6, 0x01, 0x00 },
+        0x20A70, false,
+        0x0041A4DF, { 0x50, 0x51, 0x52, 0xFF, 0x15 },
+    };
+
+    constexpr Addresses kUOMP
+    {
+        0x004BF2AC,
+        0x00401F30,
+        0, 0, {}, 0,
+        0x004C0DD6, 0x004C0DD2,
+        0x487980, 0x487A88, 0x487A8C, 0x2C0,
+        0x5ADC0, { 0x83, 0xEC, 0x34, 0x85, 0xC0, 0x74, 0x0C }, 0x2A4A0, 0, { 0x81, 0xEC, 0xF8, 0x01, 0x00, 0x00 },
+        0, 0,
+        0x19F13, 0x1A4AF, { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 }, { 0x6A, 0x00, 0x6A, 0x48, 0xFF, 0x15 },
+        0, {}, false,
+        0, 0, 0, 0, 0, 0,
+        0x1971E, { 0xE8, 0xCD, 0x49, 0x02, 0x00 },
+        0x2A310, true,
+        0x0041BF95, { 0x52, 0x50, 0x51, 0xE8, 0x26 },
     };
 
     // The same in both builds.
     constexpr uint8_t bSetGL2DOrtho[] = { 0xFF, 0x15 };
     constexpr uint8_t bCgameSyscall[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8 };
     constexpr uint8_t bBlurDraw[] = { 0x6A, 0x00, 0x6A, 0x00, 0xE8 };
-    constexpr uint8_t bHudElements[] = { 0x81, 0xEC, 0x00, 0x04, 0x00, 0x00 };
     constexpr uint8_t bElementDraw[] = { 0xB8, 0x44, 0x20, 0x00, 0x00, 0xE8 };
-    constexpr uint8_t bUiStretchPic[] = { 0x52, 0x50, 0x51, 0xFF, 0x15 };
     constexpr uint8_t bObjectivesBegin[] = { 0x83, 0xEC, 0x74, 0x53, 0x56, 0x57 };
     constexpr uint8_t bObjectivesEnd[] = { 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x74, 0xC3 };
-    constexpr uint8_t bCrosshairBegin[] = { 0x8D, 0x74, 0x24, 0x34, 0x8D, 0x7C, 0x24, 0x30 };
-    constexpr uint8_t bCrosshairEnd[] = { 0x6A, 0x00, 0x6A, 0x4A, 0xFF, 0x15 };
 
     constexpr uintptr_t nMenuPaintAllCheck = 5;
-    constexpr uintptr_t nHudElementsCheck = 5;
     constexpr uintptr_t nWindowName = 0x20;
 
     constexpr intptr_t nRegisterShader = 0x31;
@@ -161,7 +197,43 @@ namespace engine
     constexpr intptr_t nUiMouseEvent = 4;
 }
 
-static const auto& g = ForGame(engine::kBase, engine::kUO);
+static const auto& g = ForGame(engine::kBase, engine::kUO, engine::kBaseMP, engine::kUOMP);
+
+// Multiplayer numbers the same calls lower, United Offensive's the same as the base game's. Everything
+// below works in single player numbers; a call with no single player match comes through as -1.
+static constexpr std::pair<intptr_t, intptr_t> aMultiplayerCalls[] =
+{
+    { engine::nRegisterShader, 0x30 }, { engine::nTextWidth, 0x34 }, { engine::nTextHeight, 0x35 },
+    { engine::nDrawText, 0x36 }, { engine::nStretchPic, 0x49 }, { engine::nRotatedPic, 0x4B },
+    { engine::nRotatedQuad, 0x4C }, { engine::nGetGlconfig, 0x4E }, { engine::nMessageWindow, 0x1A },
+    { engine::nBoldWindow, 0x1B }, { engine::nMiniConsole, 0x1C }, { engine::nSubtitleWindow, 0x1D },
+};
+
+static intptr_t SinglePlayerCall(intptr_t nCall)
+{
+    if (!IsMultiplayer())
+        return nCall;
+
+    for (const auto& [nSingle, nMulti] : aMultiplayerCalls)
+    {
+        if (nMulti == nCall)
+            return nSingle;
+    }
+    return -1;
+}
+
+static intptr_t GameCall(intptr_t nCall)
+{
+    if (!IsMultiplayer())
+        return nCall;
+
+    for (const auto& [nSingle, nMulti] : aMultiplayerCalls)
+    {
+        if (nSingle == nCall)
+            return nMulti;
+    }
+    return -1;
+}
 
 // Xbox 360 hud.menu layout, pc values beside it. The 360 stretches its 640x480 layout over 16:9 and
 // draws the compass and stance icon 1.2x taller. Here sizes stay uniform and each element keeps the
@@ -371,7 +443,8 @@ static float TickShrink()
 // The engine sizes the gap with 640 / fov_x across and 480 / fov_y down, so it moves with the
 // field of view, and fov_y follows the screen shape so it is wider than it is tall above 4:3. Both
 // axes go on the stock fov instead: same spacing at every fov and aspect, stock look at stock fov.
-static constexpr float fStockFov = 91.31f;
+// Multiplayer keeps cg_fov at the game's own 80.
+static const float fStockFov = IsMultiplayer() ? 80.0f : 91.31f;
 
 static float SpreadScale(bool bVertical)
 {
@@ -721,11 +794,11 @@ static void ConsoleElement(int32_t* p)
         p[nX] = nClockX;
 }
 
-static void ConsoleObjectives(intptr_t* pArgs)
+static void ConsoleObjectives(intptr_t nCall, intptr_t* pArgs)
 {
     auto* pFloat = reinterpret_cast<float*>(pArgs);
 
-    switch (pArgs[0])
+    switch (nCall)
     {
     case engine::nTextHeight:
         if (pFloat[2] == fObjectiveScale)
@@ -746,6 +819,10 @@ static void ConsoleObjectives(intptr_t* pArgs)
 
 static void ApplyHudLayout()
 {
+    // Multiplayer's hud menus are its own, laid out where it wants them.
+    if (!g.nMenus)
+        return;
+
     const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + g.nMenuCount);
 
     for (int32_t i = 0; i < nCount; ++i)
@@ -851,11 +928,11 @@ static void ConsoleMessageWindow(intptr_t* pArgs)
 }
 
 // Pushes the hud back out to the screen edges once the 2D layer is wider than 4:3.
-static void AdjustWide(intptr_t* pArgs)
+static void AdjustWide(intptr_t nCall, intptr_t* pArgs)
 {
     auto* pFloat = reinterpret_cast<float*>(pArgs);
 
-    switch (pArgs[0])
+    switch (nCall)
     {
     case engine::nStretchPic:
     case engine::nRotatedPic:
@@ -882,42 +959,42 @@ static void AdjustWide(intptr_t* pArgs)
     }
 }
 
-static void AdjustArgs(intptr_t* pArgs)
+static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
 {
     // The crosshair is fixed at 4:3 as well, where there is no widening to undo but the fov still is.
-    const bool bPicture = pArgs[0] == engine::nStretchPic || pArgs[0] == engine::nRotatedPic;
+    const bool bPicture = nCall == engine::nStretchPic || nCall == engine::nRotatedPic;
     const bool bCrosshair = nCrosshairDepth && fScreenHeight > 0.0f && bPicture;
 
     if (bConsoleHud && bObjectives)
-        ConsoleObjectives(pArgs);
+        ConsoleObjectives(nCall, pArgs);
 
     if (bCrosshair)
-        AdjustCrosshair(pArgs, pArgs[0] == engine::nRotatedPic);
+        AdjustCrosshair(pArgs, nCall == engine::nRotatedPic);
     else if (IsWide())
-        AdjustWide(pArgs);
-    else if (bConsoleHud && pArgs[0] == engine::nMessageWindow)
+        AdjustWide(nCall, pArgs);
+    else if (bConsoleHud && nCall == engine::nMessageWindow)
         ConsoleMessageWindow(pArgs);
 
-    if (bConsoleHud && pArgs[0] == engine::nSubtitleWindow)
+    if (bConsoleHud && nCall == engine::nSubtitleWindow)
     {
         pArgs[1] = nConsoleSubtitleX;
         pArgs[2] = nConsoleSubtitleY;
     }
 
-    if (bConsoleHud && bHudElements && pArgs[0] == engine::nDrawText)
+    if (bConsoleHud && bHudElements && nCall == engine::nDrawText)
         reinterpret_cast<float*>(pArgs)[2] -= fConsoleElementRaise;
 }
 
-static void LatchResult(const intptr_t* pArgs, intptr_t nResult)
+static void LatchResult(intptr_t nCall, const intptr_t* pArgs, intptr_t nResult)
 {
-    if (pArgs[0] == engine::nTextWidth)
+    if (nCall == engine::nTextWidth)
     {
         nMeasuredText = pArgs[1];
         nMeasuredWidth = nResult;
     }
 
     // cgame asks for glconfig in CG_Init, ahead of anything it draws and again after a vid_restart.
-    if (pArgs[0] == engine::nGetGlconfig && pArgs[1])
+    if (nCall == engine::nGetGlconfig && pArgs[1])
     {
         const auto nConfig = static_cast<uintptr_t>(pArgs[1]);
         const auto nWidth = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigWidth);
@@ -928,13 +1005,15 @@ static void LatchResult(const intptr_t* pArgs, intptr_t nResult)
 
 static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
 {
+    const auto nCall = pArgs ? SinglePlayerCall(pArgs[0]) : -1;
+
     if (pArgs)
-        AdjustArgs(pArgs);
+        AdjustArgs(nCall, pArgs);
 
     const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
 
     if (pArgs)
-        LatchResult(pArgs, nResult);
+        LatchResult(nCall, pArgs, nResult);
 
     return nResult;
 }
@@ -976,7 +1055,7 @@ static void FillSides(intptr_t nShader)
     for (const float fX : { -fEdge, fScreenWidth })
     {
         const float aRect[] = { fX, 0.0f, fEdge, fScreenHeight, 0.0f, 0.0f, 0.0f, 1.0f };
-        intptr_t aArgs[10] = { engine::nStretchPic };
+        intptr_t aArgs[10] = { GameCall(engine::nStretchPic) };
         std::memcpy(&aArgs[1], aRect, sizeof(aRect));
         aArgs[9] = nShader;
         CgameSyscallHook.ccall<intptr_t>(aArgs);
@@ -1004,7 +1083,7 @@ static void UiStretchPic_Hook(SafetyHookContext& ctx)
     if (!IsWide() || !bFromCorner || !bFullScreen)
         return;
 
-    intptr_t aArgs[] = { engine::nRegisterShader, reinterpret_cast<intptr_t>("black"), 5 };
+    intptr_t aArgs[] = { GameCall(engine::nRegisterShader), reinterpret_cast<intptr_t>("black"), 5 };
     FillSides(CgameSyscallHook.ccall<intptr_t>(aArgs));
 }
 
@@ -1040,12 +1119,12 @@ static void InstallHooks()
     else
         LogWarn("Hud: shellshock blur draw not found");
 
-    if (Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
+    if (g.nRestoreLine && Matches(g.nRestoreCheck, g.bRestoreLine, sizeof(g.bRestoreLine)))
         pRestoreLineHook = NewMidHook(g.nRestoreLine, RestoreLine_Hook);
-    else
+    else if (g.nRestoreLine)
         LogWarn("Hud: message restore not found");
 
-    if (Matches(g.nUiStretchPic - 3, engine::bUiStretchPic, sizeof(engine::bUiStretchPic)))
+    if (Matches(g.nUiStretchPic - 3, g.bUiStretchPic, sizeof(g.bUiStretchPic)))
         pUiStretchPicHook = NewMidHook(g.nUiStretchPic, UiStretchPic_Hook);
     else
         LogWarn("Hud: ui picture draw not found");
@@ -1057,15 +1136,19 @@ static bool CgameMatches(uintptr_t nBase)
 {
     if (!Matches(nBase + g.nMenuPaintAll + engine::nMenuPaintAllCheck, g.bMenuPaintAll, sizeof(g.bMenuPaintAll)))
         return false;
-    if (!Matches(nBase + g.nHudElements + engine::nHudElementsCheck, engine::bHudElements, sizeof(engine::bHudElements)))
+    if (!Matches(nBase + g.nHudElements + g.nHudElementsCheck, g.bHudElements, sizeof(g.bHudElements)))
         return false;
+    if (!Matches(nBase + g.nCrosshairBegin, g.bCrosshairBegin, sizeof(g.bCrosshairBegin)))
+        return false;
+    if (!Matches(nBase + g.nCrosshairEnd, g.bCrosshairEnd, sizeof(g.bCrosshairEnd)))
+        return false;
+
+    // The rest is single player only.
+    if (!g.nObjectivesBegin)
+        return true;
     if (!Matches(nBase + g.nObjectivesBegin, engine::bObjectivesBegin, sizeof(engine::bObjectivesBegin)))
         return false;
     if (!Matches(nBase + g.nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)))
-        return false;
-    if (!Matches(nBase + g.nCrosshairBegin, engine::bCrosshairBegin, sizeof(engine::bCrosshairBegin)))
-        return false;
-    if (!Matches(nBase + g.nCrosshairEnd, engine::bCrosshairEnd, sizeof(engine::bCrosshairEnd)))
         return false;
     return Matches(nBase + g.nMenuUpdatePosition, g.bMenuUpdatePosition, sizeof(g.bMenuUpdatePosition));
 }
@@ -1099,14 +1182,18 @@ static void HookCgame()
 
     pMenuPaintHook = NewInlineHook(nBase + g.nMenuPaintAll, MenuPaint_Hook);
     pHudElementsHook = NewInlineHook(nBase + g.nHudElements, HudElements_Hook);
-    pObjectivesBeginHook = NewMidHook(nBase + g.nObjectivesBegin, HudBegin_Hook);
-    pObjectivesEndHook = NewMidHook(nBase + g.nObjectivesEnd, HudEnd_Hook);
     pCrosshairBeginHook = NewMidHook(nBase + g.nCrosshairBegin, CrosshairBegin_Hook);
     pCrosshairEndHook = NewMidHook(nBase + g.nCrosshairEnd, CrosshairEnd_Hook);
 
-    LogInfo("Hud: cgame hooks {} {} {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(),
-        pHudElementsHook->enabled(), pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled(),
-        pCrosshairBeginHook->enabled(), pCrosshairEndHook->enabled(), nBase, bConsoleHud);
+    if (g.nObjectivesBegin)
+    {
+        pObjectivesBeginHook = NewMidHook(nBase + g.nObjectivesBegin, HudBegin_Hook);
+        pObjectivesEndHook = NewMidHook(nBase + g.nObjectivesEnd, HudEnd_Hook);
+        LogInfo("Hud: objectives hooks {} {}", pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled());
+    }
+
+    LogInfo("Hud: cgame hooks {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(),
+        pHudElementsHook->enabled(), pCrosshairBeginHook->enabled(), pCrosshairEndHook->enabled(), nBase, bConsoleHud);
 }
 
 // The ui dll is unloaded and reloaded at a new base over and over, so this hook is abandoned rather
@@ -1130,7 +1217,10 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
-            BindBool(bConsoleHud, PREF_CONSOLEHUD);
+            // The 360 layout is the single player hud's.
+            if (!IsMultiplayer())
+                BindBool(bConsoleHud, PREF_CONSOLEHUD);
+
             std::thread(InstallHooks).detach();
 
             if (const auto pSwap = GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "SwapBuffers"))

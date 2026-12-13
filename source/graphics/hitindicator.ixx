@@ -11,10 +11,12 @@ import logging;
 
 namespace cgame
 {
-    // CG_DrawDamageDirection, draws hudHitDirection toward each recent attacker. The two builds
+    // CG_DrawDamageDirection, draws hudHitDirection toward each recent attacker. All four builds
     // open with the same bytes.
     constexpr uintptr_t nDrawDamageDirection = 0x000109A0;
     constexpr uintptr_t nDrawDamageDirectionUO = 0x000122D0;
+    constexpr uintptr_t nDrawDamageDirectionMP = 0x00018380;
+    constexpr uintptr_t nDrawDamageDirectionUOMP = 0x0001A980;
     constexpr uint8_t bDrawDamageDirection[] = { 0x83, 0xEC, 0x3C, 0xA1 };
 }
 
@@ -43,7 +45,9 @@ public:
                 if (!nCgame)
                     return;
 
-                const auto nDraw = nCgame + ForGame(cgame::nDrawDamageDirection, cgame::nDrawDamageDirectionUO);
+                const auto nOffset = ForGame(cgame::nDrawDamageDirection, cgame::nDrawDamageDirectionUO,
+                                             cgame::nDrawDamageDirectionMP, cgame::nDrawDamageDirectionUOMP);
+                const auto nDraw = nCgame + nOffset;
                 if (!Matches(nDraw, cgame::bDrawDamageDirection, sizeof(cgame::bDrawDamageDirection)))
                     return LogWarn("HitIndicator: CG_DrawDamageDirection not found");
 

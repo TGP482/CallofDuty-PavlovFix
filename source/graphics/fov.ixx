@@ -76,6 +76,9 @@ namespace cgame
         std::size(aCalcFovStateUO),
     };
 
+    // Multiplayer registers cg_fov as a cheat protected cvar, so its fov stays the server's call.
+    constexpr GameAddresses kNone{};
+
     // glConfig vidWidth and vidHeight, in the engine rather than the dll.
     struct Screen
     {
@@ -85,6 +88,7 @@ namespace cgame
 
     constexpr Screen kScreenBase{ 0x015347C4, 0x015347C8 };
     constexpr Screen kScreenUO{ 0x047BE104, 0x047BE108 };
+    constexpr Screen kScreenNone{};
 
     // refEntity, unchanged between the two.
     constexpr uintptr_t nEntAxis       = 0x1C;
@@ -100,7 +104,7 @@ static uintptr_t nCgameBase = 0;
 static float* pFovCvar = nullptr;
 static float(__cdecl* CalcFov)() = nullptr;
 static bool bWantGunFov = false;
-static const auto& g = ForGame(cgame::kBase, cgame::kUO);
+static const auto& g = ForGame(cgame::kBase, cgame::kUO, cgame::kNone, cgame::kNone);
 // cgame is reloaded at a new base every map and every vid_restart, and a hook that is destroyed
 // writes its saved bytes back to the address it patched, which by then belongs to whatever the
 // engine allocated in the freed range. These are abandoned instead of destroyed.
@@ -131,7 +135,7 @@ static uint8_t* FindInModule(HMODULE hModule, const uint8_t* pBytes, const char*
 // wider than 16:9 loses height instead of gaining width. Past that the width is added back.
 static float Widen(float fFov)
 {
-    const auto& screen = ForGame(cgame::kScreenBase, cgame::kScreenUO);
+    const auto& screen = ForGame(cgame::kScreenBase, cgame::kScreenUO, cgame::kScreenNone, cgame::kScreenNone);
     const auto nWidth = *reinterpret_cast<int32_t*>(screen.nVidWidth);
     const auto nHeight = *reinterpret_cast<int32_t*>(screen.nVidHeight);
 
@@ -269,6 +273,9 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            if (IsMultiplayer())
+                return LogInfo("Fov: multiplayer keeps the game's own, cg_fov is cheat protected there");
+
             BindFloat(fFieldOfView, PREF_FIELDOFVIEW);
             BindFloat(fViewmodelFieldOfView, PREF_VIEWMODELFIELDOFVIEW);
 
