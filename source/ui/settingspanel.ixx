@@ -24,8 +24,10 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x00420AC0 };
 static constexpr GameAddresses kUO{ 0x00421FB0 };
+static constexpr GameAddresses kBaseMP{ 0x0042A180 };
+static constexpr GameAddresses kUOMP{ 0x0042BCF0 };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static constexpr int32_t nExecAppend = 2;
 static constexpr int nToggleKey = VK_F10;

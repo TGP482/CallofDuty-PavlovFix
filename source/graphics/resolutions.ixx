@@ -26,6 +26,8 @@ namespace ui
 
     constexpr Addresses kBase{ 0x16790, 0x17F20, 0x17F40, 0x17FF0, 0x118, 0x254 };
     constexpr Addresses kUO  { 0x16DE0, 0x18600, 0x18620, 0x186D0, 0x11C, 0x258 };
+    constexpr Addresses kBaseMP{ 0x18B20, 0x19CA0, 0x19CC0, 0x19D70, 0x118, 0x254 };
+    constexpr Addresses kUOMP{ 0x1BAF0, 0x1D2C0, 0x1D2E0, 0x1D390, 0x118, 0x254 };
 
     // multiDef_t: strings[32], strs[32], values[32], count, strDef. Those arrays are indexed at fixed
     // offsets, so 32 entries is a hard ceiling. Unchanged in United Offensive.
@@ -35,7 +37,7 @@ namespace ui
     constexpr size_t nMultiMax     = 32;
 }
 
-static const auto& g = ForGame(ui::kBase, ui::kUO);
+static const auto& g = ForGame(ui::kBase, ui::kUO, ui::kBaseMP, ui::kUOMP);
 
 using fnCvarSet           = void(__cdecl*)(const char*, const char*);
 using fnCvarVariableValue = float(__cdecl*)(const char*);
@@ -208,10 +210,12 @@ static void HookUI()
 // No config means a fresh install, where the game would otherwise come up at its default mode.
 static constexpr auto szConfig = L"Main\\config.cfg";
 static constexpr auto szConfigUO = L"uo\\uoconfig.cfg";
+static constexpr auto szConfigMP = L"Main\\config_mp.cfg";
+static constexpr auto szConfigUOMP = L"uo\\uoconfig_mp.cfg";
 
 static void DefaultToDesktop()
 {
-    if (std::filesystem::exists(GetExeModulePath() / ForGame(szConfig, szConfigUO)))
+    if (std::filesystem::exists(GetExeModulePath() / ForGame(szConfig, szConfigUO, szConfigMP, szConfigUOMP)))
         return;
 
     DEVMODEW mode{};

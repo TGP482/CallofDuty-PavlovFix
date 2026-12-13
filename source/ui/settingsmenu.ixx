@@ -24,8 +24,35 @@ struct GameAddresses
 
 static constexpr GameAddresses kBase{ 0x0043BF40, 0x0043C0E0, 0x0043C1C0, 0x00420AC0, 0x17F20, 0x17F40 };
 static constexpr GameAddresses kUO{ 0x0043DF30, 0x0043E090, 0x0043E180, 0x00421FB0, 0x18600, 0x18620 };
+static constexpr GameAddresses kBaseMP{ 0x00446810, 0x004469A0, 0x00446A80, 0x0042A180, 0x19CA0, 0x19CC0 };
+static constexpr GameAddresses kUOMP{ 0x00448950, 0x00448AB0, 0x00448BA0, 0x0042BCF0, 0x1D2C0, 0x1D2E0 };
 
-static const auto& g = ForGame(kBase, kUO);
+static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
+
+// The stock menu files, and where the section sits in the options list: under System in single
+// player, after Credits in multiplayer, where the rows close up to keep Back on screen.
+struct MenuLayout
+{
+    const char* szMenus;
+    const char* szOptions;
+    const char* szMain;
+    const char* szBackground;
+    int32_t nSectionY;
+    int32_t nRowStep;
+    int32_t nBackY;
+};
+
+static constexpr MenuLayout kMenusSP
+{
+    "ui/menus.txt", "ui/options.menu", "ui/main.menu", "#include \"ui/menu_background.menu\"", 325, 15, 425
+};
+
+static constexpr MenuLayout kMenusMP
+{
+    "ui_mp/menus.txt", "ui_mp/options.menu", "ui_mp/main.menu", "#include \"ui_mp/menu_background.menu\"", 378, 13, 462
+};
+
+static const auto& menus = ForGame(kMenusSP, kMenusSP, kMenusMP, kMenusMP);
 
 static constexpr uint8_t bLoadScriptFile[] = { 0x83, 0xEC, 0x48, 0xA1 };
 static constexpr uint8_t bCbufExecuteText[] = { 0x8B, 0x44, 0x24, 0x04, 0x83, 0xE8, 0x00 };
@@ -242,16 +269,16 @@ static std::string BuildMenu()
 static std::string SectionItems(int32_t nShift)
 {
     std::string s = std::format("itemDef {{ name pf_section text \"Pavlov Fix Settings\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 "
-        "rect 385 {} 130 13 textalign 0 textscale .35 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL decoration }}\n", 325 + nShift);
+        "rect 385 {} 130 13 textalign 0 textscale .35 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL decoration }}\n", menus.nSectionY + nShift);
 
-    int32_t nY = 340 + nShift;
+    int32_t nY = menus.nSectionY + 15 + nShift;
     for (const auto& p : aPages)
     {
         s += std::format("itemDef {{ name resume text \"{}\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 rect 400 {} 130 13 "
             "textalign 0 textscale .3 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL "
             "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {}{}open {}; }} }}\n",
             p.szTitle, nY, szCloseStock, CloseOurs(), p.szMenu);
-        nY += 15;
+        nY += menus.nRowStep;
     }
     return s;
 }
@@ -281,15 +308,16 @@ static void PatchOptions(std::string& s)
     // United Fronts adds its own block above Controls, pushing System down two rows.
     const int32_t nShift = s.find("@UF_MENU_UNITED_FRONTS") != std::string::npos ? 30 : 0;
 
-    // Back and the developer only driver info make room for the section.
-    ReplaceFirst(s, "rect 385 380", std::format("rect 385 {}", 425 + nShift), nItem);
-    ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nShift));
+    // Back makes room for the section, and in single player the developer only driver info too.
+    ReplaceFirst(s, "rect 385 380", std::format("rect 385 {}", menus.nBackY + nShift), nItem);
+    if (!IsMultiplayer())
+        ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nShift));
     s.insert(nItem, SectionItems(nShift));
 }
 
 static bool PatchStock(const char* szName, std::string& s)
 {
-    if (!_stricmp(szName, "ui/menus.txt"))
+    if (!_stricmp(szName, menus.szMenus))
     {
         const auto n = s.rfind('}');
         if (n == std::string::npos)
@@ -298,13 +326,13 @@ static bool PatchStock(const char* szName, std::string& s)
         return true;
     }
 
-    if (!_stricmp(szName, "ui/options.menu"))
+    if (!_stricmp(szName, menus.szOptions))
         return PatchOptions(s), true;
 
-    if (!_stricmp(szName, "ui/main.menu"))
+    if (!_stricmp(szName, menus.szMain))
     {
         // Mirrors the version number in the opposite corner.
-        const std::string_view szAnchor = "#include \"ui/menu_background.menu\"";
+        const std::string_view szAnchor = menus.szBackground;
         const auto n = s.find(szAnchor);
         if (n == std::string::npos)
             return false;
