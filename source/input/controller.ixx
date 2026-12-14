@@ -767,7 +767,7 @@ static Sticks SplitSticks(const PadState& state)
 }
 
 // B toggles crouch per tap and drops straight to prone when it is held, like the console sheet.
-// Held prone sets cl_stance itself, since goprone now toggles.
+// Held prone sets cl_stance itself, so it goes prone from any stance.
 static void UpdateStance(uint16_t nPressed, uint16_t nButtons, uint64_t nNow)
 {
     if (nPressed & (1 << BTN_B))
