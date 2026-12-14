@@ -126,7 +126,7 @@ static const char* szAO =
     "    gl_FragColor = vec4(max(0.0, 1.0 - a * 0.25));"
     "}";
 
-// Depth aware 9 tap blur. s is step, znear, f is fog mode, start, end, density.
+// Depth aware 9 tap blur. s is step, znear, strength, f is fog mode, start, end, density.
 static const char* szBlur =
     "uniform sampler2D a;"
     "uniform sampler2D d;"
@@ -152,7 +152,7 @@ static const char* szBlur =
     "    if (f.x == 1.0) fg = clamp((f.z - c) / (f.z - f.y), 0.0, 1.0);"
     "    else if (f.x == 2.0) fg = exp(-f.w * c);"
     "    else if (f.x == 3.0) fg = exp(-f.w * f.w * c * c);"
-    "    gl_FragColor = vec4(mix(1.0, sum / w, fg));"
+    "    gl_FragColor = vec4(mix(1.0, sum / w, fg * s.w));"
     "}";
 
 using fnCreateShader  = GLuint(APIENTRY*)(GLenum);
@@ -350,6 +350,9 @@ static GLint Uniform(GLuint nProgram, const char* szName)
     return nLocation;
 }
 
+// Share of the occlusion that darkens the scene.
+static constexpr float fAoStrength = 0.6f;
+
 static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, float fPxX, float fPxY, float fAx, float fAy, float fBx, float fBy)
 {
     const auto nMode = *reinterpret_cast<const int32_t*>(g.nGlState + engine::nFogMode);
@@ -374,13 +377,13 @@ static void AmbientOcclusionPass(GLint nDraw, float fNear, const float* pProj, f
 
     glBindFramebuffer(nFramebuffer, aFrame[1]);
     glBindTexture(GL_TEXTURE_2D, aTex[0]);
-    glUniform4f(nStep, fPxX, 0.0f, fNear, 0.0f);
+    glUniform4f(nStep, fPxX, 0.0f, fNear, 1.0f);
     glUniform4f(nFog, 0.0f, 0.0f, 1.0f, 0.0f);
     Quad();
 
     glBindFramebuffer(nFramebuffer, nDraw);
     glBindTexture(GL_TEXTURE_2D, aTex[1]);
-    glUniform4f(nStep, 0.0f, fPxY, fNear, 0.0f);
+    glUniform4f(nStep, 0.0f, fPxY, fNear, fAoStrength);
     glUniform4f(nFog, fMode, fStart, fEnd, fDensity);
     glEnable(GL_STENCIL_TEST);
     glStencilFunc(GL_NOTEQUAL, nModelBit, nModelBit);
