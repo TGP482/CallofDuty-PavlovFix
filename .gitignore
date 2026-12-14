@@ -343,6 +343,7 @@ data/update/platform/textures/*.wtd
 # The release layout mirrors the game folder, so data/bin must survive the [Bb]in/ rule above
 !data/bin/
 !data/bin/**
+data/ddraw.dll
 source/resources/VersionDefs.h
 
 # Left behind when the folder sync replaces a file another program still has open

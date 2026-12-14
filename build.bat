@@ -30,7 +30,7 @@ echo       %MSBUILD%
 
 rem Project
 echo [2/3] Project
-if not exist external\imgui\imgui.h (
+if not exist external\SDL\include\SDL3\SDL.h (
     echo       fetching submodules ...
     git submodule update --init --recursive || goto :fail
 )

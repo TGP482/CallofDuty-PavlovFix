@@ -104,7 +104,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Menu Option Cycling** - Menu options now cycle both ways with the left and right arrow keys or the D-pad, instead of forward only with a click.
 
 ### Controller
-- **Controller Support** - Added full XInput controller support, which the PC release never had.
+- **Controller Support** - Added full SDL3 controller support.
 - **Stick Layout** - Default or southpaw.
 - **Button Layout** - Default, or the triggers and stick clicks swapped with each other.
 - **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.

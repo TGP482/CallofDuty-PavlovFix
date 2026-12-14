@@ -1,7 +1,7 @@
 module;
 
 #include <common.hxx>
-#include <Xinput.h>
+#include <SDL3/SDL.h>
 #include <atomic>
 #include <cstring>
 #include <span>
@@ -11,10 +11,11 @@ export module controller;
 import common;
 import settings;
 import aimassist;
+import logging;
 
 // The PC release shipped without pad support. The engine keeps Quake 3's winmm joystick behind
 // in_joystick, but it only emits arrow keys and a scaled mouse delta, so there is no analog move,
-// no triggers and no second stick. XInput is read here instead and pushed straight into the
+// no triggers and no second stick. SDL reads the pad here instead and pushes it straight into the
 // usercmd, with menus driven through the engine's own event queue.
 namespace cgame
 {
@@ -304,11 +305,6 @@ namespace engine
 }
 
 using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
-using fnXInputGetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-using fnXInputSetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
-
-static fnXInputGetState pXInputGetState = nullptr;
-static fnXInputSetState pXInputSetState = nullptr;
 
 export enum Button
 {
@@ -319,12 +315,14 @@ export enum Button
     BTN_COUNT,
 };
 
-static constexpr WORD aXInputBits[BTN_COUNT] =
+// The triggers are axes, read apart.
+static constexpr SDL_GamepadButton aSdlButtons[BTN_COUNT] =
 {
-    XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y,
-    XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, 0, 0,
-    XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_THUMB,
-    XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
+    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
 };
 
 export struct PadState
@@ -346,7 +344,7 @@ export PadState LatestPad()
 static constexpr float fVibrationScale = 1.5f;
 static constexpr float fAdsSensitivity = 0.6f;
 static constexpr float fStickDeadzone = 0.24f;
-static constexpr BYTE nTriggerThreshold = 30;
+static constexpr int32_t nTriggerThreshold = 30;
 
 static std::atomic<int32_t> nStickLayout = 0;
 static std::atomic<int32_t> nButtonLayout = 0;
@@ -371,21 +369,23 @@ static float fLookY = 0.0f;
 
 static std::atomic<uint64_t> nRumbleUntil = 0;
 
-static DWORD nPadUser = 0;
+// First pad plugged in plays until unplugged. Only the pad thread opens and closes it.
+static std::atomic<SDL_Gamepad*> pPad = nullptr;
 
 static void SetVibration(float fLeft, float fRight)
 {
-    if (!pXInputSetState)
+    const auto pRumblePad = pPad.load();
+    if (!pRumblePad)
         return;
 
     const auto fStrength = fVibrationScale * nVibration / 100.0f;
     const auto Motor = [fStrength](float f)
     {
-        return static_cast<WORD>(std::clamp(f * fStrength, 0.0f, 1.0f) * 65535.0f);
+        return static_cast<Uint16>(std::clamp(f * fStrength, 0.0f, 1.0f) * 65535.0f);
     };
 
-    XINPUT_VIBRATION vibration{ Motor(fLeft), Motor(fRight) };
-    pXInputSetState(nPadUser, &vibration);
+    // SDL rejects a pad closed meanwhile. Duration 0 holds the motors until the next call.
+    SDL_RumbleGamepad(pRumblePad, Motor(fLeft), Motor(fRight), 0);
 }
 
 static uintptr_t nCgameBase = 0;
@@ -427,7 +427,7 @@ static void StopRumble()
 
 // Deadzone on the stick's distance from centre, not on each axis on its own. Per axis takes the
 // bite out of both halves of a diagonal at once, which is what made diagonals slower than straight.
-static void Stick(SHORT nRawX, SHORT nRawY, float& fOutX, float& fOutY)
+static void Stick(Sint16 nRawX, Sint16 nRawY, float& fOutX, float& fOutY)
 {
     const auto fX = std::clamp(nRawX / 32767.0f, -1.0f, 1.0f);
     const auto fY = std::clamp(nRawY / 32767.0f, -1.0f, 1.0f);
@@ -445,48 +445,100 @@ static void Stick(SHORT nRawX, SHORT nRawY, float& fOutX, float& fOutY)
     fOutY = fY / fMagnitude * fScaled;
 }
 
+static void OpenFirstPad()
+{
+    int nCount = 0;
+    const auto pIds = SDL_GetGamepads(&nCount);
+    if (!pIds)
+        return;
+
+    if (nCount > 0)
+    {
+        const auto pOpened = SDL_OpenGamepad(pIds[0]);
+        const auto szName = pOpened ? SDL_GetGamepadName(pOpened) : SDL_GetError();
+        LogInfo("controller {}: {}", pOpened ? "plugged in" : "failed to open", szName ? szName : "");
+        pPad = pOpened;
+    }
+
+    SDL_free(pIds);
+}
+
+static void UpdatePad()
+{
+    static bool bRescan = true;
+
+    SDL_PumpEvents();
+
+    SDL_Event event{};
+    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1)
+    {
+        if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
+            bRescan = true;
+    }
+
+    if (!bRescan)
+        return;
+
+    bRescan = false;
+
+    const auto pOld = pPad.load();
+    if (pOld && SDL_GamepadConnected(pOld))
+        return;
+
+    if (pOld)
+    {
+        pPad = nullptr;
+        SDL_CloseGamepad(pOld);
+        LogInfo("controller unplugged");
+    }
+
+    OpenFirstPad();
+}
+
+// SDL's sticks have y down. Not plain negation, -32768 has no positive.
+static Sint16 StickUp(Sint16 nRaw)
+{
+    return static_cast<Sint16>(-1 - nRaw);
+}
+
 static PadState ReadPad()
 {
     PadState state{};
 
-    XINPUT_STATE input{};
-    if (!pXInputGetState)
+    UpdatePad();
+
+    const auto pReadPad = pPad.load();
+    if (!pReadPad)
         return state;
 
-    if (pXInputGetState(nPadUser, &input) != ERROR_SUCCESS)
-    {
-        for (DWORD i = 0; i < XUSER_MAX_COUNT; i++)
-        {
-            if (pXInputGetState(i, &input) == ERROR_SUCCESS)
-            {
-                nPadUser = i;
-                break;
-            }
-
-            if (i == XUSER_MAX_COUNT - 1)
-                return state;
-        }
-    }
-
-    const auto& pad = input.Gamepad;
-
     state.bConnected = true;
-    Stick(pad.sThumbLX, pad.sThumbLY, state.fLeftX, state.fLeftY);
-    Stick(pad.sThumbRX, pad.sThumbRY, state.fRightX, state.fRightY);
+
+    const auto nLeftX = SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_LEFTX);
+    const auto nLeftY = StickUp(SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_LEFTY));
+    const auto nRightX = SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_RIGHTX);
+    const auto nRightY = StickUp(SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_RIGHTY));
+    Stick(nLeftX, nLeftY, state.fLeftX, state.fLeftY);
+    Stick(nRightX, nRightY, state.fRightX, state.fRightY);
 
     for (int32_t i = 0; i < BTN_COUNT; i++)
-        if (aXInputBits[i] && (pad.wButtons & aXInputBits[i]))
+    {
+        const auto eButton = aSdlButtons[i];
+        if (eButton != SDL_GAMEPAD_BUTTON_INVALID && SDL_GetGamepadButton(pReadPad, eButton))
             state.nButtons |= 1 << i;
+    }
 
-    if (pad.bLeftTrigger > nTriggerThreshold)
+    // 0 to 32767 into 0 to 255.
+    const auto nLeftTrigger = SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >> 7;
+    const auto nRightTrigger = SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >> 7;
+    if (nLeftTrigger > nTriggerThreshold)
         state.nButtons |= 1 << BTN_LT;
-    if (pad.bRightTrigger > nTriggerThreshold)
+    if (nRightTrigger > nTriggerThreshold)
         state.nButtons |= 1 << BTN_RT;
 
     return state;
 }
 
-// Empty slots cost milliseconds, so polling stays off the frame thread.
+// Polling stays off the frame thread.
 static void PadThread()
 {
     for (;;)
@@ -510,20 +562,21 @@ static void PadThread()
 
 static void StartPadThread()
 {
-    for (auto szModule : { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" })
-    {
-        if (const auto hXInput = LoadLibraryA(szModule))
-        {
-            pXInputGetState = reinterpret_cast<fnXInputGetState>(GetProcAddress(hXInput, "XInputGetState"));
-            pXInputSetState = reinterpret_cast<fnXInputSetState>(GetProcAddress(hXInput, "XInputSetState"));
+    // WGI reads the triggers apart, HIDAPI takes PlayStation and Switch pads.
+    SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
 
-            if (pXInputGetState && pXInputSetState)
-                break;
-        }
+    if (!SDL_Init(SDL_INIT_GAMEPAD))
+    {
+        LogWarn("SDL failed to start, no controller: {}", SDL_GetError());
+        return;
     }
 
-    if (pXInputGetState && pXInputSetState)
-        std::thread(PadThread).detach();
+    std::thread(PadThread).detach();
 }
 
 static void Exec(const char* szCommand)
