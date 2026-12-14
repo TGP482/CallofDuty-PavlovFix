@@ -15,6 +15,7 @@ export enum Pref
     PREF_SKIPINTRO,
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
+    PREF_SMAA,
     PREF_XBOX360GAMMA,
     PREF_SSAO,
     PREF_SHADOWS,
@@ -62,6 +63,7 @@ public:
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(ini.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
         mPrefs[PREF_MSAA] = std::clamp(ini.ReadInteger("Graphics", "MSAA", 4), 0, 8);
+        mPrefs[PREF_SMAA] = std::clamp(ini.ReadInteger("Graphics", "SMAA", 0), 0, 1);
         mPrefs[PREF_XBOX360GAMMA] = std::clamp(ini.ReadInteger("Graphics", "Xbox360Gamma", 0), 0, 1);
         mPrefs[PREF_SSAO] = std::clamp(ini.ReadInteger("Graphics", "SSAO", 0), 0, 1);
         mPrefs[PREF_SHADOWS] = std::clamp(ini.ReadInteger("Graphics", "Shadows", 0), 0, 1);
@@ -147,17 +149,25 @@ export void SaveIniValues(const std::map<std::string, std::string>& changes)
 
     std::vector<std::string> aLines;
     std::string line, section;
+    // Each section's last key or header line.
+    std::map<std::string, size_t> lastLine;
+    auto missing = changes;
 
     while (std::getline(in, line))
     {
         const auto nEquals = line.find('=');
 
         if (line.starts_with('['))
+        {
             section = line.substr(1, line.find(']') - 1);
+            lastLine[section] = aLines.size();
+        }
         else if (nEquals != std::string::npos)
         {
             auto key = line.substr(0, nEquals);
             key.erase(key.find_last_not_of(" \t") + 1);
+            lastLine[section] = aLines.size();
+            missing.erase(section + "/" + key);
 
             if (const auto it = changes.find(section + "/" + key); it != changes.end())
                 line = WithValue(line, nEquals, it->second);
@@ -167,6 +177,32 @@ export void SaveIniValues(const std::map<std::string, std::string>& changes)
     }
 
     in.close();
+
+    // An ini from an older version lacks newer keys, they go after the last key of their section.
+    for (const auto& [name, value] : missing)
+    {
+        const auto nSlash = name.find('/');
+        const auto szSection = name.substr(0, nSlash);
+        const auto szLine = name.substr(nSlash + 1) + " = " + value;
+        const auto it = lastLine.find(szSection);
+
+        if (it == lastLine.end())
+        {
+            aLines.push_back("[" + szSection + "]");
+            aLines.push_back(szLine);
+            lastLine[szSection] = aLines.size() - 1;
+            continue;
+        }
+
+        const auto nAt = it->second + 1;
+        aLines.insert(aLines.begin() + nAt, szLine);
+        for (auto& [szOther, nLast] : lastLine)
+        {
+            if (nLast >= nAt)
+                ++nLast;
+        }
+        it->second = nAt;
+    }
 
     std::ofstream out(path, std::ios::trunc);
     for (const auto& l : aLines)

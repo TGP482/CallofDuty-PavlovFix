@@ -164,6 +164,8 @@ static const Row aSettingsRows[] =
       .ePref = PREF_SSAO, .fDefault = 0, .aChoices = aAmbientOcclusion },
     { .eKind = Kind::Choices, .szLabel = "ANTI ALIASING", .ini = { "Graphics", "MSAA" },
       .ePref = PREF_MSAA, .fDefault = 0, .aChoices = aAntiAliasing, .bRestart = true },
+    { .eKind = Kind::Choices, .szLabel = "SMAA", .ini = { "Graphics", "SMAA" },
+      .ePref = PREF_SMAA, .fDefault = 0, .aChoices = aOnOff },
     { .eKind = Kind::Choices, .szLabel = "ANISOTROPIC FILTERING", .ini = { "Graphics", "AnisotropicFiltering" },
       .ePref = PREF_ANISOTROPICFILTERING, .fDefault = 16, .aChoices = aAnisotropic, .bRestart = true },
     { .eKind = Kind::Choices, .szLabel = "XBOX 360 GAMMA", .ini = { "Graphics", "Xbox360Gamma" },

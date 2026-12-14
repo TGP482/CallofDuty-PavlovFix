@@ -65,6 +65,8 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   </table>
 </div>
 
+- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
+
 - **Shadows** - Added soft sun shadows cast by characters, vehicles and props onto the world, similar to Call of Duty 2.
 <div align="center">
   <table>

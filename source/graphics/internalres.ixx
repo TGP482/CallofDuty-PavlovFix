@@ -12,6 +12,7 @@ export module internalres;
 import common;
 import settings;
 import logging;
+import smaa;
 
 // Everything the engine draws is sized from glConfig, so the internal size goes in there once the
 // real window exists: the 3D pass, the 2D layer and the scissor rects all follow it. The frame then
@@ -304,7 +305,10 @@ static void Present()
         glBlitFramebuffer(0, 0, nRenderX, nRenderY, 0, 0, nRenderX, nRenderY, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
 
-    glBindFramebuffer(nReadFramebuffer, nSamples > 1 ? nResolveFrame : nFrame);
+    const auto nShown = nSamples > 1 ? nResolveFrame : nFrame;
+    ApplySmaa(nShown, nRenderX, nRenderY);
+
+    glBindFramebuffer(nReadFramebuffer, nShown);
     glBindFramebuffer(nDrawFramebuffer, 0);
 
     if (fit.bBars)
@@ -434,6 +438,9 @@ static void __cdecl EndFrame_Hook()
     // already scaled out by then.
     if (bActive && hContext != wglGetCurrentContext())
         Destroy();
+
+    if (!bActive)
+        ApplySmaa(0, *reinterpret_cast<int32_t*>(g.nVidWidth), *reinterpret_cast<int32_t*>(g.nVidHeight));
 
     Present();
     EndFrameHook.ccall<void>();
