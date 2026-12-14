@@ -344,6 +344,7 @@ data/update/platform/textures/*.wtd
 !data/bin/
 !data/bin/**
 data/ddraw.dll
+data/plugins/*.asi
 source/resources/VersionDefs.h
 
 # Left behind when the folder sync replaces a file another program still has open

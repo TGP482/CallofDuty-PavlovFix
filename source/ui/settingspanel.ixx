@@ -2,8 +2,10 @@ module;
 
 #include <common.hxx>
 #include <gl/GL.h>
+#include <atomic>
 #include <format>
 #include <span>
+#include <vector>
 #include <imgui.h>
 #include <backends/imgui_impl_opengl2.h>
 
@@ -16,6 +18,7 @@ import settings;
 import logging;
 import controller;
 import rawmouse;
+import cheats;
 
 struct GameAddresses
 {
@@ -200,12 +203,7 @@ struct Page
 {
     const char* szTitle;
     std::span<const Row> aRows;
-};
-
-static const Page aPages[] =
-{
-    { "PAVLOV FIX SETTINGS", aSettingsRows },
-    { "CONTROLLER", aControllerRows },
+    void (*pDraw)() = nullptr;
 };
 
 static bool bOpen = false;
@@ -565,6 +563,74 @@ static void DrawRows(const Page& page)
     }
 }
 
+// A row that runs something on Enter, A or a click.
+static bool ActionRow(const char* szLabel)
+{
+    const auto& style = ImGui::GetStyle();
+    const auto box = MeasureRow();
+    ImGui::PushID(szLabel);
+
+    const auto bPressed = ImGui::Selectable("##row", false, 0, ImVec2(box.fRowW, box.fRowH));
+    // Only for the focus highlight.
+    ArrowsWhenFocused();
+
+    ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(szLabel);
+
+    ImGui::PopID();
+    ImGui::SetCursorPos(ImVec2(box.fRowX, box.fRowY));
+    ImGui::Dummy(ImVec2(box.fRowW, box.fRowH));
+    return bPressed;
+}
+
+static void ToggleRow(const char* szLabel, std::atomic<bool>& bValue)
+{
+    if (OptionRow(szLabel, aOnOff[bValue ? 1 : 0].szText))
+        bValue = !bValue;
+}
+
+static std::vector<std::string> aLevels;
+static bool bLevelsListed = false;
+
+// Session only, nothing here goes to the ini. Player first, the level list can be long.
+static void DrawDebug()
+{
+    if (!bLevelsListed)
+    {
+        aLevels = ListLevels();
+        bLevelsListed = true;
+    }
+
+    Section("PLAYER");
+    ToggleRow("INVINCIBILITY", Invincibility());
+    ToggleRow("INFINITE AMMO", InfiniteAmmo());
+
+    Section("LEVELS");
+    for (const auto& level : aLevels)
+    {
+        if (ActionRow(level.c_str()))
+        {
+            LoadLevel(level);
+            bOpen = false;
+        }
+    }
+}
+
+static const Page aPages[] =
+{
+    { "PAVLOV FIX SETTINGS", aSettingsRows },
+    { "CONTROLLER", aControllerRows },
+    { "DEBUG", {}, DrawDebug },
+};
+
+// Debug is last and single player only.
+static int32_t PageCount()
+{
+    const auto nCount = static_cast<int32_t>(std::size(aPages));
+    return IsMultiplayer() ? nCount - 1 : nCount;
+}
+
 static void DrawTitle()
 {
     static constexpr auto szTitle = "SETTINGS";
@@ -576,7 +642,7 @@ static void DrawTitle()
 // One tab a page, sharing the line; LB and RB step through them.
 static void DrawTabs()
 {
-    const auto nCount = static_cast<int32_t>(std::size(aPages));
+    const auto nCount = PageCount();
     const auto nStep = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
     // A tab picked here only shows as selected from the next frame.
     const auto bSet = nStep != 0;
@@ -629,8 +695,10 @@ static void DrawFooter(float fEm)
         bOpen = false;
 
     ImGui::SameLine();
+    ImGui::BeginDisabled(aPages[nPage].aRows.empty());
     if (ImGui::Button("Defaults", ImVec2(fButtonW, 0)))
         RestoreDefaults(aPages[nPage]);
+    ImGui::EndDisabled();
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!bRestartPending);
@@ -662,7 +730,10 @@ static void DrawPanel()
         DrawTabs();
         const auto fFooter = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + fEm;
         ImGui::BeginChild("##rows", ImVec2(0, -fFooter), ImGuiChildFlags_NavFlattened);
-        DrawRows(aPages[nPage]);
+        if (const auto pDraw = aPages[nPage].pDraw)
+            pDraw();
+        else
+            DrawRows(aPages[nPage]);
         ImGui::EndChild();
         DrawFooter(fEm);
     }
