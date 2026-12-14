@@ -3,8 +3,11 @@ module;
 #include <common.hxx>
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <bit>
 #include <cstring>
+#include <optional>
 #include <span>
+#include <string_view>
 
 export module controller;
 
@@ -356,6 +359,11 @@ export void SetPadActive(bool bActive)
     bPadActive = bActive;
 }
 
+export bool IsPadActive()
+{
+    return bPadActive;
+}
+
 // Written by the tick, read by the usercmd hook on the same thread.
 static float fMoveForward = 0.0f;
 static float fMoveRight = 0.0f;
@@ -676,6 +684,50 @@ static uint16_t ApplyLayout(uint16_t nButtons)
     }
 
     return nButtons;
+}
+
+export struct PadBinding
+{
+    int32_t nButton;
+    bool bHold;
+};
+
+// What TickGame and UpdateStance send outside aActions. Prone is B held.
+static constexpr std::pair<std::string_view, PadBinding> aOtherBindings[] =
+{
+    { "+activate",    { BTN_X, false } },
+    { "+reload",      { BTN_X, false } },
+    { "togglecrouch", { BTN_B, false } },
+    { "gocrouch",     { BTN_B, false } },
+    { "lowerstance",  { BTN_B, false } },
+    { "+movedown",    { BTN_B, false } },
+    { "goprone",      { BTN_B, true  } },
+    { "toggleprone",  { BTN_B, true  } },
+    { "+prone",       { BTN_B, true  } },
+    { "+moveup",      { BTN_A, false } },
+    { "raisestance",  { BTN_A, false } },
+};
+
+// The button a command sits on, for prompts. The layout only swaps pairs, so the same swap maps it back.
+export std::optional<PadBinding> PadBindingFor(std::string_view command)
+{
+    std::optional<PadBinding> binding;
+    for (const auto& action : aActions)
+    {
+        const std::string_view press(action.szPress);
+        if (!binding && press.substr(0, press.size() - 1) == command)
+            binding = PadBinding{ action.nButton, false };
+    }
+
+    for (const auto& [name, other] : aOtherBindings)
+    {
+        if (!binding && name == command)
+            binding = other;
+    }
+
+    if (binding)
+        binding->nButton = std::countr_zero(ApplyLayout(static_cast<uint16_t>(1 << binding->nButton)));
+    return binding;
 }
 
 // Whatever is held has to let go on the way into a menu, or the game keeps firing behind it.
