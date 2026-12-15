@@ -96,6 +96,15 @@ namespace engine
         // pushes ahead of it. United Offensive's multiplayer calls a wrapper with the same nine.
         uintptr_t nUiStretchPic;
         uint8_t bUiStretchPic[5];
+
+        // The weapon icons shown along the top while switching. Single player only, as is the next one.
+        uintptr_t nWeaponStrip;
+        uint8_t bWeaponStrip[4];
+
+        // A centred message line about to be drawn, its y in ecx, and the line height's place on the stack.
+        uintptr_t nCentredLine;
+        uint8_t bCentredLine[5];
+        uintptr_t nCentredHeight;
     };
 
     constexpr Addresses kBase
@@ -113,6 +122,8 @@ namespace engine
         0xF8A4, { 0xE8, 0x27, 0x35, 0x01, 0x00 },
         0x18570, false,
         0x00410E50, { 0x52, 0x50, 0x51, 0xFF, 0x15 },
+        0x2B520, { 0x83, 0xEC, 0x74, 0xA1 },
+        0x00409339, { 0x8B, 0x44, 0x24, 0x34, 0x50 }, 0x14,
     };
 
     constexpr Addresses kUO
@@ -130,6 +141,8 @@ namespace engine
         0x111EE, { 0xE8, 0x7D, 0x95, 0x01, 0x00 },
         0x1F950, true,
         0x0041205B, { 0x52, 0x50, 0x51, 0xFF, 0x15 },
+        0x339A0, { 0x81, 0xEC, 0x80, 0x00 },
+        0x00409D71, { 0x8B, 0x44, 0x24, 0x3C, 0x50 }, 0x20,
     };
 
     constexpr Addresses kBaseMP
@@ -147,6 +160,8 @@ namespace engine
         0x171A4, { 0xE8, 0x77, 0xB6, 0x01, 0x00 },
         0x20A70, false,
         0x0041A4DF, { 0x50, 0x51, 0x52, 0xFF, 0x15 },
+        0, {},
+        0, {}, 0,
     };
 
     constexpr Addresses kUOMP
@@ -164,6 +179,8 @@ namespace engine
         0x1971E, { 0xE8, 0xCD, 0x49, 0x02, 0x00 },
         0x2A310, true,
         0x0041BF95, { 0x52, 0x50, 0x51, 0xE8, 0x26 },
+        0, {},
+        0, {}, 0,
     };
 
     // The same in both builds.
@@ -267,6 +284,42 @@ static constexpr HudLayout aHudLayout[] =
     { "Compass", -25.0f, 345.0f, 15.0f, 290.0f, 1.2f, nullptr, 0.0f, 0.0f },
 };
 
+// The 360 sets its compass needle 0.5 stretched right and 2 up of where the compass grows it to.
+static constexpr float fConsoleNeedleX = 0.6f;
+static constexpr float fConsoleNeedleY = -2.0f;
+
+// Sizes cgame keeps as constants, by the instruction reading each one in the base game and United
+// Offensive. The compass markers grow with the compass, the stance hint lines sit higher and further apart.
+struct HudConstant
+{
+    uintptr_t nBase;
+    uintptr_t nUO;
+    float fStock;
+    float fConsole;
+};
+
+static constexpr HudConstant aHudConstants[] =
+{
+    { 0x0D888, 0x0F1CE, 43.75f, 52.5f }, // objective marker radius
+    { 0x0DE69, 0x0F7AE, 43.75f, 52.5f }, // tank marker radius
+    { 0x1CDEC, 0x24414, 43.75f, 52.5f }, // friendly marker radius
+    { 0x0D8C2, 0x0F208, 10.0f,  12.0f }, // objective marker size
+    { 0x0DEA3, 0x0F7E8, 16.0f,  19.2f }, // tank marker size
+    { 0x1CE3C, 0x24464, 32.0f,  32.4f }, // friendly marker size
+    { 0x1C39F, 0x23904, 1.5f,   9.5f },  // stance hint raise
+    { 0x1C46F, 0x239DE, 1.5f,   5.5f },  // stance hint line gap
+};
+
+static constexpr uintptr_t nConstantOperand = 2;
+
+// 360 weapon strip 80 in from the right and 50 down, against 8 and 8, with no slot keys on the icons.
+static constexpr float fConsoleStripX = 8.0f - 80.0f * fConsoleStretch;
+static constexpr float fConsoleStripY = 42.0f;
+
+// 360 centred message lines are 24 apart, against 16.
+static constexpr int32_t nCentredLineHeight = 16;
+static constexpr int32_t nConsoleCentredGap = 8;
+
 // 360 message window at 50 stretched, 60 higher than the pc; subtitles at 142,365 against 135,425.
 // Its hud element text is drawn 65 higher, which keeps the intro location lines off the subtitles.
 static constexpr intptr_t nConsoleMessageX = 67;
@@ -295,6 +348,7 @@ static int32_t nHudDepth = 0;
 static bool bMenuPaint = false;
 static bool bHudElements = false;
 static bool bObjectives = false;
+static bool bWeaponStrip = false;
 static int32_t* pElement = nullptr;
 static bool bTankHud = false;
 static bool bTankHudSeen = false;
@@ -302,6 +356,8 @@ static int32_t nCrosshairDepth = 0;
 
 static bool bConsoleHud = false;
 
+// What cgame reads in place of aHudConstants.
+static float aHudValues[std::size(aHudConstants)] = {};
 
 static SafetyHookMid SetGL2DHook{};
 static SafetyHookMid* pUiMainHook = nullptr;
@@ -311,6 +367,7 @@ static SafetyHookInline CgameSyscallHook{};
 static SafetyHookInline SwapBuffersHook{};
 static SafetyHookInline* pMenuPaintHook = nullptr;
 static SafetyHookInline* pHudElementsHook = nullptr;
+static SafetyHookInline* pWeaponStripHook = nullptr;
 // cgame is reloaded at a new base every vid_restart, and a hook that is destroyed writes its saved
 // bytes back to the address it patched, which by then belongs to whatever the engine allocated in
 // the freed range. These are abandoned instead of destroyed, a few bytes per resolution change.
@@ -318,6 +375,7 @@ static SafetyHookMid* pObjectivesBeginHook = nullptr;
 static SafetyHookMid* pObjectivesEndHook = nullptr;
 static SafetyHookMid* pScopeOverlayHook = nullptr;
 static SafetyHookMid* pElementDrawHook = nullptr;
+static SafetyHookMid* pCentredLineHook = nullptr;
 
 static bool IsWide()
 {
@@ -721,6 +779,13 @@ static void PlaceItems(uintptr_t nMenu, float fScale)
         pItem[1] = pMenu[1] + (pItem[1] - pMenu[1]) * fScale;
         pItem[2] *= fScale;
         pItem[3] *= fScale;
+
+        const auto* szItem = *reinterpret_cast<const char**>(nItem + engine::nWindowName);
+        if (szItem && !std::strcmp(szItem, "compassneedle"))
+        {
+            pItem[0] += fConsoleNeedleX;
+            pItem[1] += fConsoleNeedleY;
+        }
     }
 }
 
@@ -817,11 +882,29 @@ static void ConsoleObjectives(intptr_t nCall, intptr_t* pArgs)
     }
 }
 
+static void ConsoleWeaponStrip(intptr_t nCall, intptr_t* pArgs)
+{
+    if (nCall != engine::nStretchPic)
+        return;
+
+    auto* pFloat = reinterpret_cast<float*>(pArgs);
+    pFloat[1] += fEdge + fConsoleStripX * fScreenWidth / fVirtualWidth;
+    pFloat[2] += fConsoleStripY * fScreenHeight / fVirtualHeight;
+}
+
+static void ApplyHudConstants()
+{
+    for (size_t i = 0; i < std::size(aHudConstants); ++i)
+        aHudValues[i] = bConsoleHud ? aHudConstants[i].fConsole : aHudConstants[i].fStock;
+}
+
 static void ApplyHudLayout()
 {
     // Multiplayer's hud menus are its own, laid out where it wants them.
     if (!g.nMenus)
         return;
+
+    ApplyHudConstants();
 
     const auto nCount = *reinterpret_cast<int32_t*>(nCgameBase + g.nMenuCount);
 
@@ -880,6 +963,19 @@ static void HudElements_Hook()
     pElement = nullptr;
     bHudElements = false;
     --nHudDepth;
+}
+
+static void WeaponStrip_Hook()
+{
+    bWeaponStrip = true;
+    pWeaponStripHook->ccall<void>();
+    bWeaponStrip = false;
+}
+
+static void CentredLine_Hook(SafetyHookContext& ctx)
+{
+    if (bConsoleHud && *reinterpret_cast<int32_t*>(ctx.esp + g.nCentredHeight) == nCentredLineHeight)
+        ctx.ecx -= nConsoleCentredGap;
 }
 
 static void ElementDraw_Hook(SafetyHookContext& ctx)
@@ -968,6 +1064,9 @@ static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
     if (bConsoleHud && bObjectives)
         ConsoleObjectives(nCall, pArgs);
 
+    if (bConsoleHud && bWeaponStrip)
+        ConsoleWeaponStrip(nCall, pArgs);
+
     if (bCrosshair)
         AdjustCrosshair(pArgs, nCall == engine::nRotatedPic);
     else if (IsWide())
@@ -1006,6 +1105,10 @@ static void LatchResult(intptr_t nCall, const intptr_t* pArgs, intptr_t nResult)
 static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
 {
     const auto nCall = pArgs ? SinglePlayerCall(pArgs[0]) : -1;
+
+    // The slot keys, which the 360 leaves out.
+    if (bConsoleHud && bWeaponStrip && nCall == engine::nDrawText)
+        return 0;
 
     if (pArgs)
         AdjustArgs(nCall, pArgs);
@@ -1129,6 +1232,11 @@ static void InstallHooks()
     else
         LogWarn("Hud: ui picture draw not found");
 
+    if (g.nCentredLine && Matches(g.nCentredLine, g.bCentredLine, sizeof(g.bCentredLine)))
+        pCentredLineHook = NewMidHook(g.nCentredLine, CentredLine_Hook);
+    else if (g.nCentredLine)
+        LogWarn("Hud: centred message line not found");
+
     LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
 }
 
@@ -1151,6 +1259,23 @@ static bool CgameMatches(uintptr_t nBase)
     if (!Matches(nBase + g.nObjectivesEnd, engine::bObjectivesEnd, sizeof(engine::bObjectivesEnd)))
         return false;
     return Matches(nBase + g.nMenuUpdatePosition, g.bMenuUpdatePosition, sizeof(g.bMenuUpdatePosition));
+}
+
+// Points each instruction at aHudValues, in place of the constant it shares with unrelated code.
+static void HookHudConstants(uintptr_t nBase)
+{
+    ApplyHudConstants();
+
+    for (size_t i = 0; i < std::size(aHudConstants); ++i)
+    {
+        const auto& constant = aHudConstants[i];
+        const auto nRead = nBase + (IsUnitedOffensive() ? constant.nUO : constant.nBase);
+        auto** ppValue = reinterpret_cast<float**>(nRead + nConstantOperand);
+        if (*reinterpret_cast<uint8_t*>(nRead) == 0xD8 && **ppValue == constant.fStock)
+            injector::WriteMemory<float*>(ppValue, &aHudValues[i], true);
+        else
+            LogWarn("Hud: size {} at {:#x} not found", i, nRead);
+    }
 }
 
 // cgame is reloaded per map and per vid_restart, each time at a new base.
@@ -1178,6 +1303,7 @@ static void HookCgame()
     nHudDepth = 0;
     nCrosshairDepth = 0;
     bObjectives = false;
+    bWeaponStrip = false;
     pElement = nullptr;
 
     pMenuPaintHook = NewInlineHook(nBase + g.nMenuPaintAll, MenuPaint_Hook);
@@ -1190,7 +1316,13 @@ static void HookCgame()
         pObjectivesBeginHook = NewMidHook(nBase + g.nObjectivesBegin, HudBegin_Hook);
         pObjectivesEndHook = NewMidHook(nBase + g.nObjectivesEnd, HudEnd_Hook);
         LogInfo("Hud: objectives hooks {} {}", pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled());
+        HookHudConstants(nBase);
     }
+
+    if (g.nWeaponStrip && Matches(nBase + g.nWeaponStrip, g.bWeaponStrip, sizeof(g.bWeaponStrip)))
+        pWeaponStripHook = NewInlineHook(nBase + g.nWeaponStrip, WeaponStrip_Hook);
+    else if (g.nWeaponStrip)
+        LogWarn("Hud: weapon strip not found");
 
     LogInfo("Hud: cgame hooks {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(),
         pHudElementsHook->enabled(), pCrosshairBeginHook->enabled(), pCrosshairEndHook->enabled(), nBase, bConsoleHud);
