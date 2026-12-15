@@ -14,6 +14,7 @@ export module controller;
 import common;
 import settings;
 import aimassist;
+import fov;
 import logging;
 
 // The PC release shipped without pad support. The engine keeps Quake 3's winmm joystick behind
@@ -126,11 +127,23 @@ namespace game
     {
         uintptr_t nEntities;
         size_t nEntityHealth;
+        size_t nEntitySize;
+        size_t nEntityClient;
+        size_t nEntityItem;
+        size_t nClientHint;       // entity the use hint is up for, a short
+        uintptr_t nUseHoldTime;   // g_useholdtime's value, how long a weapon pickup takes
     };
 
-    static constexpr GameAddresses kBase{ 0x0012FA80, 0x1D8 };
-    static constexpr GameAddresses kUO{ 0x001549C0, 0x1E0 };
+    static constexpr GameAddresses kBase{ 0x0012FA80, 0x1D8, 0x2C8, 0x104, 0x240, 0x3AC, 0x00297E0C };
+    static constexpr GameAddresses kUO{ 0x001549C0, 0x1E0, 0x2D0, 0x108, 0x248, 0x5EC, 0x002C114C };
     static constexpr GameAddresses kNone{};
+
+    constexpr uint8_t nTypeItem = 2;
+    constexpr uint16_t nEntityNone = 0x7FF;
+
+    // gitem_t
+    constexpr size_t nItemKind = 0x20;
+    constexpr int32_t nItemWeapon = 1;
 
     static const auto& g = ForGame(kBase, kUO, kNone, kNone);
 }
@@ -176,6 +189,7 @@ namespace ui
         size_t nItemMouseExit;
         uintptr_t nTextFocus;         // Item_SetFocus's text item cursor test, jumped to the focus at nTextFocusEnd
         uintptr_t nTextFocusEnd;
+        size_t nItemText;
     };
 
     static constexpr GameAddresses kBase
@@ -185,7 +199,7 @@ namespace ui
         0xC0, 0x510, 0x48, 0xC8, 0x254, 0xE0,
         0x00015390, 0x00015580, 0x00007FDA, 0x00008014,
         0xC8, 0x100, 0x104,
-        0x0000FA27, 0x0000FAA2,
+        0x0000FA27, 0x0000FAA2, 0xE8,
     };
 
     static constexpr GameAddresses kUO
@@ -195,7 +209,7 @@ namespace ui
         0xC4, 0x520, 0x4C, 0xCC, 0x258, 0xE0,
         0x000159B0, 0x00015BA0, 0x00008301, 0x0000833C,
         0xCC, 0x104, 0x108,
-        0x0000FF97, 0x00010003,
+        0x0000FF97, 0x00010003, 0xEC,
     };
 
     static constexpr GameAddresses kBaseMP
@@ -222,6 +236,9 @@ namespace ui
     constexpr int32_t nTypeMulti = 12;
     constexpr int32_t nFlagMouseOver = 1;
     constexpr int32_t nFlagFocus = 2;
+
+    // itemDef_t keeps its measured text width this far before its type.
+    constexpr size_t nTextWidthBeforeType = 8;
 
     // multiDef_t, the same in both games.
     constexpr size_t nMultiStrings = 0x000;
@@ -674,6 +691,8 @@ static constexpr Action aActions[] =
 static constexpr uint16_t nSkipButtons = (1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START);
 
 static constexpr uint32_t nProneHoldMilliseconds = 300;
+// As the Xbox 360 version: a tap of X reloads, a hold picks the weapon up. The PC takes 10.
+static constexpr int32_t nUseHoldMilliseconds = 250;
 static constexpr uint32_t nRepeatDelayMilliseconds = 350;
 static constexpr uint32_t nRepeatRateMilliseconds = 120;
 
@@ -681,6 +700,8 @@ static uint16_t nHeldButtons = 0;
 static uint16_t nHeldGameButtons = 0;
 static uint64_t nCrouchPressedAt = 0;
 static bool bWentProne = false;
+static uint64_t nUsePressedAt = 0;
+static bool bReloadOnTap = false;
 static bool bAdsHeld = false;
 static uint64_t aMenuRepeatAt[BTN_COUNT]{};
 
@@ -748,12 +769,21 @@ export std::optional<PadBinding> PadBindingFor(std::string_view command)
     return binding;
 }
 
+static void ReleaseUse()
+{
+    Exec("-activate\n");
+    Exec("-reload\n");
+}
+
 // Whatever is held has to let go on the way into a menu, or the game keeps firing behind it.
 static void ReleaseGameButtons()
 {
     for (const auto& action : aActions)
         if (action.szRelease && (nHeldGameButtons & (1 << action.nButton)))
             Exec(action.szRelease);
+
+    if (nHeldGameButtons & (1 << BTN_X))
+        ReleaseUse();
 
     nHeldGameButtons = 0;
     nCrouchPressedAt = 0;
@@ -804,6 +834,75 @@ static void UpdateStance(uint16_t nPressed, uint16_t nButtons, uint64_t nNow)
     }
 }
 
+static uintptr_t GameBase()
+{
+    return IsMultiplayer() ? 0 : reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
+}
+
+// The keyboard keeps the game's own hold time.
+static void UpdateUseHoldTime()
+{
+    static int32_t nStock = 0;
+    const auto nGame = GameBase();
+    if (!nGame)
+        return;
+
+    auto& nHoldTime = *reinterpret_cast<int32_t*>(nGame + game::g.nUseHoldTime);
+    if (bPadActive && nHoldTime != nUseHoldMilliseconds)
+    {
+        nStock = nHoldTime;
+        nHoldTime = nUseHoldMilliseconds;
+    }
+    else if (!bPadActive && nHoldTime == nUseHoldMilliseconds)
+    {
+        nHoldTime = nStock;
+    }
+}
+
+static bool IsLookingAtWeapon()
+{
+    const auto nGame = GameBase();
+    if (!nGame)
+        return false;
+
+    const auto nPlayer = nGame + game::g.nEntities;
+    const auto nClient = *reinterpret_cast<uintptr_t*>(nPlayer + game::g.nEntityClient);
+    if (!nClient)
+        return false;
+
+    const auto nHint = *reinterpret_cast<uint16_t*>(nClient + game::g.nClientHint);
+    if (nHint >= game::nEntityNone)
+        return false;
+
+    const auto nEntity = nPlayer + nHint * game::g.nEntitySize;
+    if (*reinterpret_cast<uint8_t*>(nEntity) != game::nTypeItem)
+        return false;
+
+    const auto nItem = *reinterpret_cast<uintptr_t*>(nEntity + game::g.nEntityItem);
+    return nItem && *reinterpret_cast<int32_t*>(nItem + game::nItemKind) == game::nItemWeapon;
+}
+
+// Use and reload share one button on console. The engine ignores the reload when a door or a mounted
+// gun takes the use instead. Over a weapon the reload waits for a tap, since a hold picks it up.
+static void UpdateUse(uint16_t nPressed, uint16_t nReleased, uint64_t nNow)
+{
+    if (nPressed & (1 << BTN_X))
+    {
+        Exec("+activate\n");
+        nUsePressedAt = nNow;
+        bReloadOnTap = IsLookingAtWeapon();
+        if (!bReloadOnTap)
+            Exec("+reload\n");
+    }
+
+    if (nReleased & (1 << BTN_X))
+    {
+        if (bReloadOnTap && nNow - nUsePressedAt < nUseHoldMilliseconds)
+            Exec("+reload\n");
+        ReleaseUse();
+    }
+}
+
 static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
 {
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldGameButtons);
@@ -818,19 +917,7 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
     }
 
     UpdateStance(nPressed, nButtons, nNow);
-
-    // Use and reload share one button on console. The engine ignores the reload when a door or a
-    // mounted gun takes the use instead.
-    if (nPressed & (1 << BTN_X))
-    {
-        Exec("+activate\n");
-        Exec("+reload\n");
-    }
-    if (nReleased & (1 << BTN_X))
-    {
-        Exec("-activate\n");
-        Exec("-reload\n");
-    }
+    UpdateUse(nPressed, nReleased, nNow);
 
     if (nPressed & (1 << BTN_START))
         Tap(engine::nKeyEscape);
@@ -1264,14 +1351,44 @@ static bool UpdateMenuFocus()
     return true;
 }
 
+static constexpr const char* szClickPrompt = "Click to Start the Mission";
+static const char szPadPrompt[] = "Press START";
+
+// The click to start page asks for the button while the pad is in use. The width is measured once, so
+// it is cleared for the new text to centre. English only.
+static void UpdateStartPrompt(void* pMenu)
+{
+    static const char* szStock = nullptr;
+
+    for (const auto nItem : MenuItems(pMenu))
+    {
+        if (!nItem)
+            continue;
+
+        auto& szText = *reinterpret_cast<const char**>(nItem + ui::g.nItemText);
+        const auto bClick = szText && !_stricmp(szText, szClickPrompt);
+        if (bPadActive ? !bClick : szText != szPadPrompt)
+            continue;
+
+        if (bClick)
+            szStock = szText;
+        szText = bClick ? szPadPrompt : szStock;
+        *reinterpret_cast<float*>(nItem + ui::g.nItemType - ui::nTextWidthBeforeType) = 0.0f;
+    }
+}
+
 // The cursor hides while the pad is in use, until the mouse moves. Hover scripts call into the engine,
 // which only takes ui calls while it is running the ui, as here.
 static void CursorDraw_Hook(SafetyHookContext& ctx)
 {
+    auto* pMenu = FocusedMenu();
+    if (pMenu && IsPregame())
+        UpdateStartPrompt(pMenu);
+
     if (!bPadActive)
         return;
 
-    if (auto* pMenu = FocusedMenu())
+    if (pMenu)
         UpdatePadHover(pMenu);
 
     ctx.eip = nUiBase + ui::g.nCursorDrawEnd;
@@ -1303,6 +1420,8 @@ static SafetyHookMid SysQueEventHook{};
 static void __cdecl InFrame_Hook()
 {
     InFrameHook.call<void>();
+    PavlovFix::onFrameEvent().executeAll();
+    UpdateUseHoldTime();
 
     PadState state{};
     {
@@ -1368,10 +1487,13 @@ static void AddMove(uint8_t* pCmd, size_t nOffset, float fValue)
     *pMove = static_cast<int8_t>(std::clamp(nTotal, -127, 127));
 }
 
-// Down the sight the view is zoomed, so the same degrees per second read as faster. Scaled back
-// by the ads fraction, which eases with the transition instead of stepping.
-static float AdsLookScale()
+// Zoom slows the look with the view, so scopes and binoculars stay steady. Multiplayer's fov is not
+// read, so there the ads fraction scales it.
+static float ZoomLookScale()
 {
+    if (!IsMultiplayer())
+        return (std::min)(ViewZoom(), 1.0f);
+
     if (!nCgameBase)
         return 1.0f;
 
@@ -1392,15 +1514,15 @@ static void ApplyStickLook(float* pAngles, float fDelta, const AimAssist& assist
     const auto fScale = 0.1875f * (fSensitivity.load() - 1.0f) + 0.5f;
     const auto fYawRate = *reinterpret_cast<float*>(pYawSpeed + engine::nCvarValue);
     const auto fPitchRate = *reinterpret_cast<float*>(pPitchSpeed + engine::nCvarValue);
-    const auto fAdsScale = AdsLookScale();
+    const auto fZoomScale = ZoomLookScale();
 
     // The curve goes on the stick's distance from centre, then splits back over the two axes. Cubing
     // each axis by itself costs a diagonal most of its speed.
     const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
     const auto fCurve = fLook * fLook;
 
-    const auto fYaw = fLookX * fCurve * fScale * fAdsScale * (bInvertX ? -1.0f : 1.0f);
-    const auto fPitch = fLookY * fCurve * fScale * fAdsScale * 0.7f * (bInvertY ? -1.0f : 1.0f);
+    const auto fYaw = fLookX * fCurve * fScale * fZoomScale * (bInvertX ? -1.0f : 1.0f);
+    const auto fPitch = fLookY * fCurve * fScale * fZoomScale * 0.7f * (bInvertY ? -1.0f : 1.0f);
 
     pAngles[1] -= fYawRate * fDelta * fYaw * assist.fYawScale;
     pAngles[0] -= fPitchRate * fDelta * fPitch * assist.fPitchScale;

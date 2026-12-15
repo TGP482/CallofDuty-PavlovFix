@@ -104,6 +104,15 @@ static uintptr_t nCgameBase = 0;
 static float* pFovCvar = nullptr;
 static float(__cdecl* CalcFov)() = nullptr;
 static bool bWantGunFov = false;
+
+// How far sights, scopes and binoculars zoom the view in: 1 at the hip, smaller the closer.
+static float fViewZoom = 1.0f;
+
+export float ViewZoom()
+{
+    return fViewZoom;
+}
+
 static const auto& g = ForGame(cgame::kBase, cgame::kUO, cgame::kNone, cgame::kNone);
 // cgame is reloaded at a new base every map and every vid_restart, and a hook that is destroyed
 // writes its saved bytes back to the address it patched, which by then belongs to whatever the
@@ -158,7 +167,11 @@ static float __cdecl CalcFov_Hook()
     if (pFovCvar)
         *pFovCvar = bWantGunFov ? fViewmodelFieldOfView : fFieldOfView;
 
-    return Widen(pCalcFovHook->ccall<float>());
+    const auto fFov = pCalcFovHook->ccall<float>();
+    if (!bWantGunFov)
+        fViewZoom = std::tan(fFov * fHalfDegToRad) / std::tan(fFieldOfView * fHalfDegToRad);
+
+    return Widen(fFov);
 }
 
 // CG_CalcFov also lerps toward the weapon's ironsight fov, so running it a second time off the

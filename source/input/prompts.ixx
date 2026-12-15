@@ -3,6 +3,7 @@ module;
 #include <common.hxx>
 #include <optional>
 #include <string>
+#include <string_view>
 
 export module prompts;
 
@@ -25,6 +26,11 @@ namespace cgame
     // Its RET, fine to reach before anything is pushed.
     constexpr uintptr_t nReturnOffset = 0x75;
     constexpr uint8_t bReturn = 0xC3;
+
+    // The localized string lookup, just after the engine answers: the reference in ESI, the text in EAX.
+    constexpr uintptr_t nStringFound = 0x0001AA0F;
+    constexpr uintptr_t nStringFoundUO = 0x00021EFF;
+    constexpr uint8_t bStringFound[] = { 0x83, 0xC4, 0x08, 0x85, 0xC0, 0x0F, 0x85 };
 }
 
 static constexpr const char* aLabels[BTN_COUNT] =
@@ -57,11 +63,46 @@ static void KeyNames_Hook(SafetyHookContext& ctx)
     ctx.eip = nReturn;
 }
 
+// "Hold USE [F] to pick up" reads "Hold [X] to pick up", as on the Xbox 360. Ammo comes from a held
+// press too. English only.
+static void StringFound_Hook(SafetyHookContext& ctx)
+{
+    static constexpr std::string_view svUse = "USE [";
+    static std::string text;
+
+    const auto* szText = reinterpret_cast<const char*>(ctx.eax);
+    if (!szText || !IsPadActive())
+        return;
+
+    const auto nUse = std::string_view(szText).find(svUse);
+    if (nUse == std::string_view::npos)
+        return;
+
+    text = szText;
+    text.erase(nUse, svUse.size() - 1);
+    const auto bAmmo = !_stricmp(reinterpret_cast<const char*>(ctx.esi), "CGAME_PICKUPAMMO");
+    if (bAmmo && text.starts_with("Press"))
+        text.replace(0, 5, "Hold");
+
+    ctx.eax = reinterpret_cast<uintptr_t>(text.c_str());
+}
+
+static void HookStrings(uintptr_t nCgame)
+{
+    const auto nStringFound = nCgame + ForGame(cgame::nStringFound, cgame::nStringFoundUO, uintptr_t{}, uintptr_t{});
+    if (IsMultiplayer() || !Matches(nStringFound, cgame::bStringFound, sizeof(cgame::bStringFound)))
+        return;
+
+    new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nStringFound), StringFound_Hook));
+}
+
 static void HookCgame()
 {
     const auto nCgame = reinterpret_cast<uintptr_t>(GetModuleHandleW(CgameDll()));
     if (!nCgame)
         return;
+
+    HookStrings(nCgame);
 
     const auto nOffset = ForGame(cgame::nKeyNames, cgame::nKeyNamesUO, cgame::nKeyNamesMP, cgame::nKeyNamesUOMP);
     const auto nKeyNames = nCgame + nOffset;

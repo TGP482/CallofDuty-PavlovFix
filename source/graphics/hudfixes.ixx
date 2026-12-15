@@ -382,6 +382,12 @@ static bool IsWide()
     return fEdge > 0.0f;
 }
 
+// Where the left edge of the screen sits in the 640x480 space, 0 at 4:3.
+export float HudScreenLeft()
+{
+    return IsWide() ? -fEdge * fVirtualWidth / fScreenWidth : 0.0f;
+}
+
 static void SetScreen(float fWidth, float fHeight)
 {
     if (fWidth <= 0.0f || fHeight <= 0.0f || (fWidth == fScreenWidth && fHeight == fScreenHeight))

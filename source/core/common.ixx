@@ -34,6 +34,8 @@ public:
     static Event& onInitEvent() { static Event e; return e; }
     static Event& onIniFileChange() { static Event e; return e; }
     static Event& onShutdownEvent() { static Event e; return e; }
+    // Once per main loop on the main thread, minimized or not.
+    static Event& onFrameEvent() { static Event e; return e; }
     // Last thing before each wglSwapBuffers, with the game's context current.
     static Event& onPresentEvent() { static Event e; return e; }
 };

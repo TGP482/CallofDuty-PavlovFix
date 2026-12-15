@@ -96,6 +96,7 @@ static std::vector<Page> aPages =
     { "pavlovfix_display", "Display", {
         { "Max Frame Rate:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
             { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 } } },
+        { "FPS Counter:", "Display", "FPSCounter", PREF_FPSCOUNTER, Kind::YesNo },
         { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
         { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
         { "Console HUD:", "Display", "ConsoleHud", PREF_CONSOLEHUD, Kind::YesNo },
@@ -127,6 +128,7 @@ static std::vector<Page> aPages =
     } },
     { "pavlovfix_general", "General", {
         { "Skip Intro:", "General", "SkipIntro", PREF_SKIPINTRO, Kind::YesNo },
+        { "Pause On Focus Loss:", "General", "PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, Kind::YesNo },
     } },
 };
 

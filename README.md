@@ -18,6 +18,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Internal Resolution** - Added the option to change the internal resolution to a custom value, to allow for supersampling and downscaling.
 - **Scaling Filter** - Sets the internal resolution scaling filter.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
+- **FPS Counter** - Shows a frame rate counter in the top left corner.
 - **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
 <div align="center">
   <table>
@@ -115,6 +116,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
+- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Alt+F4** - Added the ability to close the game via Alt+F4.
 
 ### Fixes

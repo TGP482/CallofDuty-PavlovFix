@@ -154,6 +154,8 @@ static const Row aSettingsRows[] =
       .ePref = PREF_VIEWMODELFIELDOFVIEW, .fDefault = 80, .range = FovRange },
     { .eKind = Kind::Choices, .szLabel = "MAX FRAME RATE", .ini = { "Display", "MaxFrameRate" },
       .ePref = PREF_MAXFRAMERATE, .fDefault = 1, .aChoices = aMaxFrameRates },
+    { .eKind = Kind::Choices, .szLabel = "FPS COUNTER", .ini = { "Display", "FPSCounter" },
+      .ePref = PREF_FPSCOUNTER, .fDefault = 0, .aChoices = aOnOff },
     { .eKind = Kind::Choices, .szLabel = "CONSOLE HUD", .ini = { "Display", "ConsoleHud" },
       .ePref = PREF_CONSOLEHUD, .fDefault = 0, .aChoices = aOnOff },
     { .eKind = Kind::Choices, .szLabel = "HIT INDICATOR", .ini = { "Display", "HitIndicator" },
@@ -180,6 +182,8 @@ static const Row aSettingsRows[] =
     { .eKind = Kind::Heading, .szLabel = "GENERAL" },
     { .eKind = Kind::Choices, .szLabel = "SKIP INTROS", .ini = { "General", "SkipIntro" },
       .ePref = PREF_SKIPINTRO, .fDefault = 1, .aChoices = aOnOff },
+    { .eKind = Kind::Choices, .szLabel = "PAUSE ON FOCUS LOSS", .ini = { "General", "PauseOnFocusLoss" },
+      .ePref = PREF_PAUSEONFOCUSLOSS, .fDefault = 1, .aChoices = aOnOff },
 };
 
 static const Row aControllerRows[] =
