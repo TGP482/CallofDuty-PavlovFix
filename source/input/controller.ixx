@@ -165,6 +165,17 @@ namespace ui
         size_t nItemType;
         size_t nItemTypeData;
         size_t nListDoubleClick;
+
+        // Single player only. Zero leaves the pad menus as they were.
+        uintptr_t nMenuGetFocused;    // no args, returns the topmost menu holding focus
+        uintptr_t nMenuMouseMove;     // cdecl(menu, x, y)
+        uintptr_t nCursorDraw;        // UI_Refresh's cursor draw, skipped up to nCursorDrawEnd
+        uintptr_t nCursorDrawEnd;
+        size_t nMenuCursorItem;
+        size_t nItemMouseEnter;
+        size_t nItemMouseExit;
+        uintptr_t nTextFocus;         // Item_SetFocus's text item cursor test, jumped to the focus at nTextFocusEnd
+        uintptr_t nTextFocusEnd;
     };
 
     static constexpr GameAddresses kBase
@@ -172,6 +183,9 @@ namespace ui
         0x001BD394,
         0x00011E20, 0x00010430, ListBoxCall::ItemInEdi, 0x0000F750,
         0xC0, 0x510, 0x48, 0xC8, 0x254, 0xE0,
+        0x00015390, 0x00015580, 0x00007FDA, 0x00008014,
+        0xC8, 0x100, 0x104,
+        0x0000FA27, 0x0000FAA2,
     };
 
     static constexpr GameAddresses kUO
@@ -179,6 +193,9 @@ namespace ui
         0x001BE418,
         0x000123F0, 0x00010950, ListBoxCall::ItemInEdi, 0x0000FCD0,
         0xC4, 0x520, 0x4C, 0xCC, 0x258, 0xE0,
+        0x000159B0, 0x00015BA0, 0x00008301, 0x0000833C,
+        0xCC, 0x104, 0x108,
+        0x0000FF97, 0x00010003,
     };
 
     static constexpr GameAddresses kBaseMP
@@ -203,6 +220,7 @@ namespace ui
     constexpr int32_t nTypeListBox = 6;
     constexpr int32_t nTypeYesNo = 11;
     constexpr int32_t nTypeMulti = 12;
+    constexpr int32_t nFlagMouseOver = 1;
     constexpr int32_t nFlagFocus = 2;
 
     // multiDef_t, the same in both games.
@@ -870,17 +888,7 @@ static void UpdateNav(uint16_t nButtons, int32_t nButton, int32_t nKey, uint64_t
     Tap(nKey);
 }
 
-// Sliders and lists are hit tested against the cursor, so the look stick drives it.
-static void MoveMenuCursor(const Sticks& sticks)
-{
-    const auto fX = sticks.fLookX;
-    const auto fY = sticks.fLookY;
-    const auto nDeltaX = static_cast<int32_t>(fX * fX * fX * 12.0f);
-    const auto nDeltaY = static_cast<int32_t>(-fY * fY * fY * 12.0f);
-
-    if (nDeltaX || nDeltaY)
-        QueueEvent(engine::nEventMouse, nDeltaX, nDeltaY);
-}
+static bool UpdateMenuFocus();
 
 static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
 {
@@ -896,6 +904,12 @@ static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
     const auto sticks = SplitSticks(state);
     nButtons = AddStickNav(sticks, nButtons);
 
+    if (UpdateMenuFocus())
+    {
+        nHeldButtons = nButtons;
+        return;
+    }
+
     UpdateNav(nButtons, BTN_UP, engine::nKeyPadUp, nNow);
     UpdateNav(nButtons, BTN_DOWN, engine::nKeyPadDown, nNow);
     UpdateNav(nButtons, BTN_LEFT, engine::nKeyPadLeft, nNow);
@@ -909,7 +923,6 @@ static void TickMenu(const PadState& state, uint16_t nButtons, uint64_t nNow)
     if (nPressed & ((1 << BTN_B) | (1 << BTN_START)))
         Tap(engine::nKeyEscape);
 
-    MoveMenuCursor(sticks);
     nHeldButtons = nButtons;
 }
 
@@ -1050,13 +1063,8 @@ static void ListBoxKey(void* pItem, int32_t nKey)
     }
 }
 
-static void RunDoubleClick(void* pItem)
+static void RunItemScript(void* pItem, const char* pScript)
 {
-    const auto pData = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(pItem) + ui::g.nItemTypeData);
-    if (!pData)
-        return;
-
-    const auto pScript = *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(pData) + ui::g.nListDoubleClick);
     if (!pScript || !*pScript)
         return;
 
@@ -1069,6 +1077,15 @@ static void RunDoubleClick(void* pItem)
         call pFunction
         add esp, 4
     }
+}
+
+static void RunDoubleClick(void* pItem)
+{
+    const auto pData = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(pItem) + ui::g.nItemTypeData);
+    if (!pData)
+        return;
+
+    RunItemScript(pItem, *reinterpret_cast<const char**>(reinterpret_cast<uintptr_t>(pData) + ui::g.nListDoubleClick));
 }
 
 static uintptr_t FocusedOption(void* pMenu)
@@ -1166,6 +1183,117 @@ static void __cdecl MenuHandleKey_Hook(void* pMenu, int32_t nKey, int32_t nDown)
     }
 
     pMenuKeyHook->ccall<void>(pMenu, nKey, nDown);
+}
+
+static uintptr_t FocusedItem(void* pMenu)
+{
+    for (const auto nItem : MenuItems(pMenu))
+        if (nItem && IsFocused(nItem))
+            return nItem;
+
+    return 0;
+}
+
+static int32_t& ItemFlags(uintptr_t nItem)
+{
+    return *reinterpret_cast<int32_t*>(nItem + ui::g.nItemFlags);
+}
+
+static void RunItemScriptAt(uintptr_t nItem, size_t nScript)
+{
+    RunItemScript(reinterpret_cast<void*>(nItem), *reinterpret_cast<const char**>(nItem + nScript));
+}
+
+static void* pHoverMenu = nullptr;
+static uintptr_t nHoverItem = 0;
+
+// Pad focus runs the mouse hover scripts, so the hover sound and colour come with it.
+static void UpdatePadHover(void* pMenu)
+{
+    const auto nItem = FocusedItem(pMenu);
+    if (nItem == nHoverItem)
+        return;
+
+    if (nHoverItem && pHoverMenu == pMenu && (ItemFlags(nHoverItem) & ui::nFlagMouseOver))
+    {
+        RunItemScriptAt(nHoverItem, ui::g.nItemMouseExit);
+        ItemFlags(nHoverItem) &= ~ui::nFlagMouseOver;
+    }
+
+    pHoverMenu = pMenu;
+    nHoverItem = nItem;
+    if (nItem && !(ItemFlags(nItem) & ui::nFlagMouseOver))
+    {
+        RunItemScriptAt(nItem, ui::g.nItemMouseEnter);
+        ItemFlags(nItem) |= ui::nFlagMouseOver;
+    }
+}
+
+static void* FocusedMenu()
+{
+    return reinterpret_cast<void*(__cdecl*)()>(nUiBase + ui::g.nMenuGetFocused)();
+}
+
+static void* pSeenMenu = nullptr;
+
+// A menu starts highlighted once the pad is in use. The menu's own arrows pick the first item, or step
+// off the last one used and back. True when it acted, so the press that woke it does nothing else.
+static bool UpdateMenuFocus()
+{
+    if (!nUiBase || !ui::g.nMenuGetFocused)
+        return false;
+
+    if (!bPadActive)
+    {
+        pSeenMenu = nullptr;
+        nHoverItem = 0;
+        return false;
+    }
+
+    auto* pMenu = FocusedMenu();
+    if (pMenu == pSeenMenu)
+        return false;
+
+    pSeenMenu = pMenu;
+    if (!pMenu || FocusedItem(pMenu))
+        return false;
+
+    Tap(engine::nKeyDownArrow);
+    if (*reinterpret_cast<int32_t*>(reinterpret_cast<uintptr_t>(pMenu) + ui::g.nMenuCursorItem) >= 0)
+        Tap(engine::nKeyUpArrow);
+    return true;
+}
+
+// The cursor hides while the pad is in use, until the mouse moves. Hover scripts call into the engine,
+// which only takes ui calls while it is running the ui, as here.
+static void CursorDraw_Hook(SafetyHookContext& ctx)
+{
+    if (!bPadActive)
+        return;
+
+    if (auto* pMenu = FocusedMenu())
+        UpdatePadHover(pMenu);
+
+    ctx.eip = nUiBase + ui::g.nCursorDrawEnd;
+}
+
+// The arrows call this after moving focus, and it drops any focus the cursor is not over. The click to
+// start page still needs it, since only the cursor's hover lets the click through.
+static SafetyHookInline* pMenuMouseMoveHook = nullptr;
+
+static int32_t __cdecl MenuMouseMove_Hook(void* pMenu, float fX, float fY)
+{
+    if (bPadActive && !IsPregame())
+        return 0;
+
+    return pMenuMouseMoveHook->ccall<int32_t>(pMenu, fX, fY);
+}
+
+// Item_SetFocus gives a text item focus only under the cursor. The pad takes the branch other items use.
+static void TextFocus_Hook(SafetyHookContext& ctx)
+{
+    if (bPadActive)
+        ctx.eip = nUiBase + ui::g.nTextFocusEnd;
 }
 
 static SafetyHookInline InFrameHook{};
@@ -1324,6 +1452,20 @@ static void HookUi()
 
     const auto pMenuKey = reinterpret_cast<void*>(nUiBase + ui::g.nMenuHandleKey);
     pMenuKeyHook = new SafetyHookInline(safetyhook::create_inline(pMenuKey, MenuHandleKey_Hook));
+
+    pSeenMenu = pHoverMenu = nullptr;
+    nHoverItem = 0;
+    if (!ui::g.nMenuMouseMove)
+        return;
+
+    const auto pCursorDraw = reinterpret_cast<void*>(nUiBase + ui::g.nCursorDraw);
+    new SafetyHookMid(safetyhook::create_mid(pCursorDraw, CursorDraw_Hook));
+
+    const auto pMouseMove = reinterpret_cast<void*>(nUiBase + ui::g.nMenuMouseMove);
+    pMenuMouseMoveHook = new SafetyHookInline(safetyhook::create_inline(pMouseMove, MenuMouseMove_Hook));
+
+    const auto pTextFocus = reinterpret_cast<void*>(nUiBase + ui::g.nTextFocus);
+    new SafetyHookMid(safetyhook::create_mid(pTextFocus, TextFocus_Hook));
 }
 
 static void HookCgame()
