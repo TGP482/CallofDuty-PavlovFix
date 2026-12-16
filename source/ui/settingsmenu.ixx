@@ -144,6 +144,7 @@ static std::vector<Page> aPages =
         { "Shadows:", "Graphics", "Shadows", PREF_SHADOWS, Kind::YesNo },
         { "Draw Distance:", "Graphics", "DrawDistance", PREF_DRAWDISTANCE, Kind::List, { { "Default", 1 }, { "2x", 2 }, { "4x", 4 }, { "6x", 6 }, { "8x", 8 } } },
         { "Pickup Glow:", "Graphics", "PickupGlow", PREF_PICKUPGLOW, Kind::YesNo, {}, true },
+        { "Objective Glow:", "Graphics", "ObjectiveGlow", PREF_OBJECTIVEGLOW, Kind::YesNo, {}, true },
     } },
     { "pavlovfix_fov", "Field of View", {
         { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(45, 140, 1) },

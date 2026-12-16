@@ -22,6 +22,7 @@ export enum Pref
     PREF_SHADOWS,
     PREF_DRAWDISTANCE,
     PREF_PICKUPGLOW,
+    PREF_OBJECTIVEGLOW,
     PREF_MAXFRAMERATE,
     PREF_FPSCOUNTER,
     PREF_INTERNALRESOLUTIONX,
@@ -72,6 +73,7 @@ public:
         mPrefs[PREF_SHADOWS] = std::clamp(ini.ReadInteger("Graphics", "Shadows", 0), 0, 1);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(ini.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_PICKUPGLOW] = std::clamp(ini.ReadInteger("Graphics", "PickupGlow", 1), 0, 1);
+        mPrefs[PREF_OBJECTIVEGLOW] = std::clamp(ini.ReadInteger("Graphics", "ObjectiveGlow", 1), 0, 1);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_FPSCOUNTER] = std::clamp(ini.ReadInteger("Display", "FPSCounter", 0), 0, 1);
         mPrefs[PREF_INTERNALRESOLUTIONX] = std::clamp(ini.ReadInteger("Display", "InternalResolutionX", 0), 0, 8192);

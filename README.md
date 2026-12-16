@@ -84,6 +84,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 - **Draw Distance** - Increases how far characters, trees, foliage and props keep their full detail and stay drawn, from the default up to 2x, 4x, 6x or 8x.
 - **Pickup Glow** - Shows or hides the pulsing glow on health kits, grenade crates and other pickups.
+- **Objective Glow** - Shows or hides the pulsing gold glow on objective items such as explosives, documents and radios.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.

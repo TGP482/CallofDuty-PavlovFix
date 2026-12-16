@@ -178,6 +178,8 @@ static const Row aSettingsRows[] =
       .ePref = PREF_DRAWDISTANCE, .fDefault = 1, .aChoices = aDrawDistances },
     { .eKind = Kind::Choices, .szLabel = "PICKUP GLOW", .ini = { "Graphics", "PickupGlow" },
       .ePref = PREF_PICKUPGLOW, .fDefault = 1, .aChoices = aOnOff, .bRestart = true },
+    { .eKind = Kind::Choices, .szLabel = "OBJECTIVE GLOW", .ini = { "Graphics", "ObjectiveGlow" },
+      .ePref = PREF_OBJECTIVEGLOW, .fDefault = 1, .aChoices = aOnOff, .bRestart = true },
 
     { .eKind = Kind::Heading, .szLabel = "GENERAL" },
     { .eKind = Kind::Choices, .szLabel = "SKIP INTROS", .ini = { "General", "SkipIntro" },
