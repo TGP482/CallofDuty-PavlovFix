@@ -150,7 +150,8 @@ static constexpr float fAutoAimLerp = 40.0f;
 static constexpr float fAutoAimDone = 0.1f;
 
 static constexpr float fStrafeWidth = 120.0f;
-static constexpr float fStrafeHeight = 90.0f;
+// 90, but the 360 scales it by the screen's width.
+static constexpr float fStrafeHeight = 120.0f;
 static constexpr float fStrafeStrength = 0.5f;
 
 static constexpr float fHiddenSeconds = 0.4f;
@@ -602,8 +603,13 @@ static float Approach(float fCurrent, float fWanted, float fRate, float fDelta)
 // Eased, so the edge of the region is not a step. An empty gun does not slow down, a mounted one always does.
 static void ApplySlowdown(const Target* pBest, const Player& player, float fDelta)
 {
-    const auto bActive = player.bMounted || HasAmmo(player);
-    const auto bSlow = bActive && pBest && InVirtualRegion(*pBest, fSlowdownWidth, fSlowdownHeight);
+    if (!player.bMounted && !HasAmmo(player))
+    {
+        Result.fPitchScale = Result.fYawScale = 1.0f;
+        return;
+    }
+
+    const auto bSlow = pBest && InVirtualRegion(*pBest, fSlowdownWidth, fSlowdownHeight);
     const auto fYawSlow = fSlowdownYawHip + (fSlowdownYawAds - fSlowdownYawHip) * player.fAds;
 
     Result.fPitchScale = Approach(Result.fPitchScale, bSlow ? fSlowdownPitch : 1.0f, fSlowdownLerp, fDelta);
