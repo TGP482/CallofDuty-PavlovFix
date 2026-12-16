@@ -207,26 +207,6 @@ static void HookUI()
     pExecuteTextHook = new SafetyHookInline(safetyhook::create_inline(pExecuteText, CmdExecuteText_Hook));
 }
 
-// No config means a fresh install, where the game would otherwise come up at its default mode.
-static constexpr auto szConfig = L"Main\\config.cfg";
-static constexpr auto szConfigUO = L"uo\\uoconfig.cfg";
-static constexpr auto szConfigMP = L"Main\\config_mp.cfg";
-static constexpr auto szConfigUOMP = L"uo\\uoconfig_mp.cfg";
-
-static void DefaultToDesktop()
-{
-    if (std::filesystem::exists(GetExeModulePath() / ForGame(szConfig, szConfigUO, szConfigMP, szConfigUOMP)))
-        return;
-
-    DEVMODEW mode{};
-    mode.dmSize = sizeof(mode);
-    if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode))
-        return;
-
-    AppendCommandLineSwitch(std::format("+set r_mode -1 +set r_customwidth {} +set r_customheight {} +set r_customaspect 1",
-        mode.dmPelsWidth, mode.dmPelsHeight));
-}
-
 class Resolutions
 {
 public:
@@ -235,7 +215,6 @@ public:
         PavlovFix::onInitEvent() += []()
         {
             BuildModes();
-            DefaultToDesktop();
 
             // The engine loads the ui dll long after this, and again on every vid_restart.
             CallbackHandler::RegisterCallback(UiDll(), HookUI);

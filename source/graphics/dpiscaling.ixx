@@ -6,6 +6,7 @@ export module dpiscaling;
 
 import common;
 import logging;
+import maxdefaults;
 
 // Windows virtualises DPI unaware processes: the engine asks for a 1920x1080 window, Windows makes
 // it 2880x1620 at 150% and crops it to the panel, which reads as a zoomed in image. Declaring
@@ -58,7 +59,7 @@ using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static void ComInitEnd_Hook(SafetyHookContext&)
 {
-    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, "vid_restart");
+    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, (MaxDefaults() + "vid_restart").c_str());
 }
 
 static void HookComInit()

@@ -54,37 +54,6 @@ export inline void ApplyAndWatch(std::function<void()> fn)
     PavlovFix::onIniFileChange() += std::function<void()>(std::move(fn));
 }
 
-// Engine applies +set after config.cfg. Append during init only, the line freezes on first read.
-static inline SafetyHookInline GetCommandLineAHook{};
-
-static inline std::string& CommandLineText()
-{
-    static std::string text;
-    return text;
-}
-
-static LPSTR WINAPI GetCommandLineA_Hook()
-{
-    static std::string frozen = CommandLineText();
-    return frozen.data();
-}
-
-export void AppendCommandLineSwitch(std::string_view switches)
-{
-    auto& text = CommandLineText();
-    if (text.empty())
-        text = GetCommandLineA();
-
-    text += ' ';
-    text += switches;
-
-    static std::once_flag flag;
-    std::call_once(flag, []()
-    {
-        GetCommandLineAHook = safetyhook::create_inline(&GetCommandLineA, GetCommandLineA_Hook);
-    });
-}
-
 export template<class T = std::filesystem::path>
 T GetModulePath(HMODULE hModule)
 {
