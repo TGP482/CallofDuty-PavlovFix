@@ -35,7 +35,7 @@ namespace engine
         // glState.currenttmu and currenttextures, the engine's own record of what is bound (GL_SelectTexture 0x4F3810).
         uintptr_t nActiveTmu;
         uintptr_t nTextures;
-        // Just before each surface is submitted; [esp+1C] holds its entity number.
+        // Just before each surface is submitted; [esp+1C] holds its entity number, [esp+20] points at its surface.
         uintptr_t nSurface;
         // The surface list's world entity number, ENTITYNUM_WORLD.
         uint32_t nWorldEntity;
@@ -59,6 +59,10 @@ namespace engine
     constexpr uint8_t bCut[] = { 0x8B, 0x4C, 0x24, 0x14, 0x8B, 0x51, 0x4C, 0x8B, 0x45, 0x4C };
     constexpr uint8_t bSurface[] = { 0x8B, 0x54, 0x24, 0x20, 0x8B, 0x02, 0x8B, 0x08, 0x50 };
     constexpr uintptr_t nEntityLocal = 0x1C;
+    constexpr uintptr_t nSurfaceLocal = 0x20;
+    // Animated, rigid and static model surface types. Polys sit below, the world above (0x4D6982).
+    constexpr int32_t nFirstModelSurface = 4;
+    constexpr int32_t nLastModelSurface = 0x17;
     constexpr uintptr_t nShaderSort = 0x58;
     constexpr float fLastOpaqueSort = 8.0f;
     constexpr int32_t nNoWorldModel = 1;
@@ -202,9 +206,10 @@ static SafetyHookMid SurfaceHook{};
 
 static bool bAO = false;
 static bool bDone = false;
-static bool bMasking = false;
-static bool bDirty = false;
+static bool bMarking = false;
+static GLuint nMarked = 0;
 static constexpr GLuint nModelBit = 0x80;
+static constexpr GLuint nMarkBits = nModelBit | nNoReceiveBit;
 static bool bUsable = false;
 static HGLRC hContext{};
 static GLuint nAO = 0;
@@ -505,29 +510,28 @@ static void Cut_Hook(SafetyHookContext& ctx)
     }
 }
 
+// World surfaces write their mark too, or a wall drawn over a model would keep the model's.
 static void Surface_Hook(SafetyHookContext& ctx)
 {
-    if (!bAO)
+    if (!bAO && !ShadowsEnabled())
         return;
 
-    const auto bModel = *reinterpret_cast<uint32_t*>(ctx.esp + engine::nEntityLocal) != g.nWorldEntity;
-    if (bModel == bMasking)
+    const bool bModel = *reinterpret_cast<const uint32_t*>(ctx.esp + engine::nEntityLocal) != g.nWorldEntity;
+    const auto* pSurface = **reinterpret_cast<const int32_t***>(ctx.esp + engine::nSurfaceLocal);
+    const bool bModelSurface = *pSurface >= engine::nFirstModelSurface && *pSurface <= engine::nLastModelSurface;
+    const GLuint nMark = (bModel ? nModelBit : 0) | (bModelSurface ? nNoReceiveBit : 0);
+    if (nMark == nMarked)
         return;
 
-    bMasking = bModel;
-    if (bModel)
+    if (!bMarking)
     {
-        bDirty = true;
+        bMarking = true;
         glEnable(GL_STENCIL_TEST);
-        glStencilFunc(GL_ALWAYS, nModelBit, nModelBit);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        glStencilMask(nModelBit);
+        glStencilMask(nMarkBits);
     }
-    else
-    {
-        glDisable(GL_STENCIL_TEST);
-        glStencilMask(0xFF);
-    }
+    glStencilFunc(GL_ALWAYS, nMark, nMarkBits);
+    nMarked = nMark;
 }
 
 static void End_Hook(SafetyHookContext& ctx)
@@ -536,21 +540,17 @@ static void End_Hook(SafetyHookContext& ctx)
     if (!bDone && nLast && Sort(nLast) <= engine::fLastOpaqueSort)
         Apply();
 
-    if (bMasking)
+    if (bMarking)
     {
-        bMasking = false;
+        bMarking = false;
+        nMarked = 0;
         glDisable(GL_STENCIL_TEST);
-        glStencilMask(0xFF);
-    }
-    if (bDirty)
-    {
-        bDirty = false;
         glPushAttrib(GL_SCISSOR_BIT | GL_STENCIL_BUFFER_BIT);
         glDisable(GL_SCISSOR_TEST);
-        glStencilMask(nModelBit);
         glClearStencil(0);
         glClear(GL_STENCIL_BUFFER_BIT);
         glPopAttrib();
+        glStencilMask(0xFF);
     }
     bDone = false;
     EndShadowFrame();

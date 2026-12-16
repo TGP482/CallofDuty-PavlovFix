@@ -36,10 +36,9 @@ namespace engine
         uintptr_t nTessShader;
         // tr.worldEntity, then RB_EndSurface and the tess xyz, component count, index and vertex counts, indexes.
         uintptr_t nWorldEntity;
-        // The two surface calls in RB_RenderDrawSurfList and the instructions after them, then glState.currenttextures.
+        // The two surface calls in RB_RenderDrawSurfList and the instructions after them.
         uintptr_t aSurfaceCall[2];
         uintptr_t aSurfaceReturn[2];
-        uintptr_t nTextureCache;
         uintptr_t nTessXyz;
         uintptr_t nTessComponents;
         uintptr_t nTessIndexCount;
@@ -53,6 +52,8 @@ namespace engine
         uintptr_t nMaxEntities;
         // RE_LoadWorldMap setting tr.world, its last step.
         uintptr_t nWorldStore;
+        // Past the entity cull, before any entity adds its surfaces (R_AddWorldSurfaces 0x4D9E20).
+        uintptr_t nCullDone;
     };
 
     // tess.indexes is where the surface functions append (0x5070E0 writes 0x01618C40 + numIndexes * 2, UO 0x50C6B0).
@@ -62,12 +63,13 @@ namespace engine
         0x01535920,
         0x01549B3C, 0x015497F8, 0x01549AC4, 0x015498E0, 0x017F0C70,
         0x01535D6C,
-        { 0x004CC6EC, 0x004CCB06 }, { 0x004CC6F3, 0x004CCB0D }, 0x015345A8,
+        { 0x004CC6EC, 0x004CCB06 }, { 0x004CC6F3, 0x004CCB0D },
         0x01630C40, 0x017F0C60, 0x017F0C84, 0x017F0C88, 0x01618C40,
         0x50,
         0x18,
         0x800,
         0x004D3998,
+        0x004D9EA9,
     };
 
     constexpr Addresses kUO
@@ -76,12 +78,13 @@ namespace engine
         0x047A8F80,
         0x047A787C, 0x047A7538, 0x047A7804, 0x047A7620, 0x04699830,
         0x047A93CC,
-        { 0x004D783C, 0x004D7C61 }, { 0x004D7843, 0x004D7C68 }, 0x047BDEE8,
+        { 0x004D783C, 0x004D7C61 }, { 0x004D7843, 0x004D7C68 },
         0x03899800, 0x04699820, 0x04699844, 0x04699848, 0x037D9800,
         0x54,
         0x1C,
         0x800,
         0x004DE9C9,
+        0x004E5115,
     };
 
     // Multiplayer's renderer carries United Offensive's model layout and half the entities.
@@ -91,12 +94,13 @@ namespace engine
         0x0199CE20,
         0x0199A2DC, 0x01999F98, 0x0199A264, 0x0199A080, 0x01B88C10,
         0x0199D26C,
-        { 0x004B930C, 0x004B9726 }, { 0x004B9313, 0x004B972D }, 0x0199BAA8,
+        { 0x004B930C, 0x004B9726 }, { 0x004B9313, 0x004B972D },
         0x019C8BE0, 0x01B88C00, 0x01B88C24, 0x01B88C28, 0x019B0BE0,
         0x54,
         0x1C,
         0x400,
         0x005020B2,
+        0x00505F99,
     };
 
     constexpr Addresses kUOMP
@@ -105,12 +109,13 @@ namespace engine
         0x04884F20,
         0x0489A59C, 0x0489A258, 0x0489A524, 0x0489A340, 0x04844D70,
         0x0488536C,
-        { 0x004BECEC, 0x004BF111 }, { 0x004BECF3, 0x004BF118 }, 0x04899E88,
+        { 0x004BECEC, 0x004BF111 }, { 0x004BECF3, 0x004BF118 },
         0x03A44D40, 0x04844D60, 0x04844D84, 0x04844D88, 0x03984D40,
         0x54,
         0x1C,
         0x400,
         0x0050E729,
+        0x00512845,
     };
 
     constexpr uintptr_t nShaderSort = 0x58;
@@ -129,19 +134,21 @@ namespace engine
     constexpr uintptr_t nEntitySize = 0x2B8;
     constexpr uintptr_t nRenderFx = 0x04;
     constexpr uint32_t nNoShadowFx = 0x1C;
-    // refdef num_entities sits just before the entities pointer.
-    constexpr uintptr_t nEntityCount = 4;
-    // refdef time in milliseconds sits just before rdflags.
-    constexpr uintptr_t nSceneTime = 4;
+    // tr.refdef starts this far before tr.sunDirection. Its eye, time in milliseconds, entity count and entities.
+    constexpr uintptr_t nRefdefToSun = 0x198;
+    constexpr uintptr_t nSceneEye = 0x18;
+    constexpr uintptr_t nSceneTime = 0x48;
+    constexpr uintptr_t nSceneEntityCount = 0x154;
+    constexpr uintptr_t nSceneEntities = 0x158;
 
-    // An xmodel entity's axis and origin, model, and the cull result 0x4D8D80 leaves (2 is culled, 0x5069C2 skips it).
-    // Its box is the model bounds scaled by the longest axis and moved to the origin, nothing rotated.
+    // An xmodel entity's origin, model, and the cull result 0x4D8D80 leaves (2 is culled, 0x5069C2 skips it).
     constexpr int32_t nXModel = 1;
-    constexpr uintptr_t nEntityAxis = 0x1C;
     constexpr uintptr_t nEntityOrigin = 0x44;
     constexpr uintptr_t nEntityModel = 0x90;
     constexpr uintptr_t nEntityCull = 0x2B4;
     constexpr int32_t nCulled = 2;
+    constexpr int32_t nNotCulled = 0;
+    // The model's name is its first field.
     constexpr uintptr_t nInfoBounds = 0x04;
     constexpr uintptr_t nBoundsMin = 0x4C;
     constexpr uintptr_t nBoundsMax = 0x58;
@@ -233,7 +240,7 @@ static const char* szCookieBlur =
     "}";
 
 // Rebuilds the world position, then darkens it by every cookie it falls behind. m holds three rows per cookie
-// (tile u, tile v, depth along the sun), t the tile origin and strength; q names the caster seen at this pixel.
+// (tile u, tile v, depth along the sun), t the tile origin and strength.
 static const char* szReceiver =
     "uniform sampler2D a;"
     "uniform sampler2D d;"
@@ -248,7 +255,6 @@ static const char* szReceiver =
     "uniform int n;"
     "uniform vec4 m[72];"
     "uniform vec4 t[24];"
-    "uniform sampler2D q;"
     "uniform vec4 fg;"
     "uniform vec3 sl;"
     "uniform vec2 sh;"
@@ -269,34 +275,16 @@ static const char* szReceiver =
     "    else if (fg.x == 3.0) fv = exp(-fg.w * fg.w * D * D);"
     "    float w = fv * dl / (dl + sh.y + 0.0001);"
     "    if (w < 0.00196) discard;"
-    "    float self = floor(texture2D(q, u).r * 255.0 + 0.5);"
     "    float lit = 1.0;"
     "    for (int i = 0; i < 24; i++)"
     "    {"
     "        if (i >= n) break;"
-    "        if (float(i + 1) == self) continue;"
     "        vec2 c = vec2(dot(m[3 * i], p), dot(m[3 * i + 1], p));"
     "        if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) continue;"
     "        vec4 e = texture2D(a, t[i].xy + c * ts);"
     "        lit *= 1.0 - e.a * t[i].z * clamp((dot(m[3 * i + 2], p) - e.r) * 64.0 + 0.5, 0.0, 1.0);"
     "    }"
     "    gl_FragColor = vec4((1.0 - lit) * w);"
-    "}";
-
-// Writes a caster's number wherever its own surface is the visible one, matched against the scene depth.
-static const char* szMaskVertex = "void main() { gl_Position = ftransform(); }";
-
-static const char* szMask =
-    "uniform sampler2D d;"
-    "uniform vec2 px;"
-    "uniform vec2 z;"
-    "uniform vec4 c;"
-    "void main()"
-    "{"
-    "    float s = z.y / (2.0 * texture2D(d, gl_FragCoord.xy * px).r - 1.0 + z.x);"
-    "    float m = z.y / (2.0 * gl_FragCoord.z - 1.0 + z.x);"
-    "    if (abs(s - m) > 1.0 + m * 0.01) discard;"
-    "    gl_FragColor = c;"
     "}";
 
 using fnCreateShader  = GLuint(APIENTRY*)(GLenum);
@@ -381,6 +369,9 @@ struct Caster
     std::vector<uint16_t> aIndexes;
 };
 
+// Stencil bit on every pixel that shows a model.
+export constexpr GLuint nNoReceiveBit = 0x40;
+
 static GLuint nCaster = 0;
 static GLuint nCookieBlur = 0;
 static GLuint nReceiver = 0;
@@ -388,11 +379,6 @@ static GLuint aCookieTex[2]{};
 static GLuint nCookieDepth = 0;
 static GLuint aCookieFrame[2]{};
 static bool bCookies = false;
-static GLuint nMask = 0;
-static GLuint nMaskTex = 0;
-static GLuint nMaskFrame = 0;
-static GLsizei nMaskW = 0;
-static GLsizei nMaskH = 0;
 static GLint nTexCoordUnits = 1;
 // The engine numbers its own buffers from 1 up without asking GL, so ours stay far above them.
 static constexpr GLuint aBuffers[2]{ 0x50460001, 0x50460002 };
@@ -404,6 +390,7 @@ static HGLRC hContext{};
 static std::vector<std::tuple<GLuint, const char*, GLint>> aCache;
 static SafetyHookMid aSurfaceHooks[4]{};
 static SafetyHookMid WorldStoreHook{};
+static SafetyHookMid CullDoneHook{};
 static uintptr_t nSurface = 0;
 static int32_t nSurfaceVertices = 0;
 static int32_t nSurfaceIndexes = 0;
@@ -476,8 +463,7 @@ static bool Build()
     nCaster = Link(szCaster, szCasterVertex);
     nCookieBlur = Link(szCookieBlur);
     nReceiver = Link(szReceiver);
-    nMask = Link(szMask, szMaskVertex);
-    if (!nCaster || !nCookieBlur || !nReceiver || !nMask)
+    if (!nCaster || !nCookieBlur || !nReceiver)
         return false;
 
     glUseProgram(nCookieBlur);
@@ -485,11 +471,7 @@ static bool Build()
     glUseProgram(nReceiver);
     glUniform1i(glGetUniformLocation(nReceiver, "a"), 0);
     glUniform1i(glGetUniformLocation(nReceiver, "d"), 1);
-    glUniform1i(glGetUniformLocation(nReceiver, "q"), 2);
-    glUseProgram(nMask);
-    glUniform1i(glGetUniformLocation(nMask, "d"), 1);
     bCookies = false;
-    nMaskW = nMaskH = 0;
     aCache.clear();
     glGetIntegerv(nMaxTexCoords, &nTexCoordUnits);
     return true;
@@ -582,13 +564,11 @@ static bool MakeCookies()
     return bOk;
 }
 
-// Like Call of Duty 2, casters are chosen from their model bounds before any of them draws: nearest relative to size
-// first, the cutoff easing so about ninety six get a cookie and those near it fading. Only these have triangles copied.
+// Like Call of Duty 2, casters are chosen before any of them draws: nearest relative to size first, on screen or not,
+// the cutoff easing so about twelve get a cookie and those near it fading. Only these have triangles copied.
 static uintptr_t aPicks[nMaxCookies];
-static float aBoxes[nMaxCookies][6];
 static float aFades[nMaxCookies];
 static int32_t nPicks = 0;
-static bool bPicked = false;
 // Call of Duty 2 starts every level from these, so shadows are there on the first frame.
 static constexpr float fStartCutoff = 10.0f;
 static constexpr int32_t nNoTime = -1;
@@ -605,7 +585,6 @@ struct Rank
 {
     uintptr_t nEntity;
     float fPriority;
-    float aBox[6];
 };
 
 static std::vector<Rank> aRank;
@@ -624,50 +603,50 @@ static bool SunCastsShadows()
     return !bNoSun && !bTooFaint;
 }
 
-// The engine's own cull box, which holds the model in any pose.
+// Trees that scripts fell or burst are entities. The static trees round them cast nothing, so these must not either.
+static bool IsTree(const char* szModel)
+{
+    for (; *szModel; ++szModel)
+    {
+        // "treet" is a street light or sign.
+        if (_strnicmp(szModel, "tree", 4) == 0 && _strnicmp(szModel, "treet", 5) != 0)
+            return true;
+    }
+    return false;
+}
+
 static std::optional<Rank> RankEntity(uintptr_t e, const float* pEye)
 {
     const auto nModel = *reinterpret_cast<const uintptr_t*>(e + engine::nEntityModel);
     const bool bXModel = *reinterpret_cast<const int32_t*>(e) == engine::nXModel;
-    const bool bCulled = *reinterpret_cast<const int32_t*>(e + engine::nEntityCull) == engine::nCulled;
     const bool bNoShadow = (*reinterpret_cast<const uint32_t*>(e + engine::nRenderFx) & engine::nNoShadowFx) != 0;
-    if (!bXModel || bCulled || bNoShadow || !nModel)
+    if (!bXModel || bNoShadow || !nModel)
         return std::nullopt;
 
     const auto nInfo = *reinterpret_cast<const uintptr_t*>(nModel + g.nModelInfo);
     const auto nBounds = nInfo ? *reinterpret_cast<const uintptr_t*>(nInfo + engine::nInfoBounds) : 0;
-    if (!nBounds)
+    if (!nBounds || IsTree(*reinterpret_cast<const char* const*>(nInfo)))
         return std::nullopt;
 
-    const auto* A = reinterpret_cast<const float*>(e + engine::nEntityAxis);
-    const auto* o = reinterpret_cast<const float*>(e + engine::nEntityOrigin);
+    const auto* pOrigin = reinterpret_cast<const float*>(e + engine::nEntityOrigin);
     const auto* pMin = reinterpret_cast<const float*>(nBounds + engine::nBoundsMin);
     const auto* pMax = reinterpret_cast<const float*>(nBounds + engine::nBoundsMax);
-    const auto fScale = std::sqrt((std::max)({ Dot(A, A), Dot(A + 3, A + 3), Dot(A + 6, A + 6) }));
-    const auto fSize = (std::max)({ pMax[0] - pMin[0], pMax[1] - pMin[1], pMax[2] - pMin[2] }) * fScale;
+    const auto fSize = (std::max)({ pMax[0] - pMin[0], pMax[1] - pMin[1], pMax[2] - pMin[2] });
     if (!(fSize > 0.0f))
         return std::nullopt;
 
-    Rank r{ e };
-    float d[3];
-    for (int32_t a = 0; a < 3; ++a)
-    {
-        r.aBox[a] = o[a] + pMin[a] * fScale;
-        r.aBox[3 + a] = o[a] + pMax[a] * fScale;
-        d[a] = (r.aBox[a] + r.aBox[3 + a]) * 0.5f - pEye[a];
-    }
-    r.fPriority = std::sqrt(Dot(d, d)) / fSize;
-    return r;
+    const float d[3] = { pOrigin[0] - pEye[0], pOrigin[1] - pEye[1], pOrigin[2] - pEye[2] };
+    return Rank{ e, std::sqrt(Dot(d, d)) / fSize };
 }
 
-static void RankCasters()
+static void RankCasters(uintptr_t nScene)
 {
     aRank.clear();
 
-    const auto nFirst = *reinterpret_cast<const uintptr_t*>(g.nEntities);
-    const auto nListed = *reinterpret_cast<const int32_t*>(g.nEntities - engine::nEntityCount);
+    const auto nFirst = *reinterpret_cast<const uintptr_t*>(nScene + engine::nSceneEntities);
+    const auto nListed = *reinterpret_cast<const int32_t*>(nScene + engine::nSceneEntityCount);
     const auto nCount = (std::min)(nListed, static_cast<int32_t>(g.nMaxEntities));
-    const auto* pEye = reinterpret_cast<const float*>(g.nView);
+    const auto* pEye = reinterpret_cast<const float*>(nScene + engine::nSceneEye);
     for (int32_t i = 0; nFirst && i < nCount; ++i)
     {
         if (const auto rank = RankEntity(nFirst + i * engine::nEntitySize, pEye))
@@ -708,7 +687,6 @@ static void LatchPicks(float fStep)
             break;
         }
         aPicks[nPicks] = r.nEntity;
-        std::copy(r.aBox, r.aBox + 6, aBoxes[nPicks]);
         aFades[nPicks] = Fade(r.fPriority);
         ++nPicks;
     }
@@ -721,21 +699,31 @@ static void LatchPicks(float fStep)
     fCutoff = (std::max)(fCutoff + fChange, 0.0001f);
 }
 
-static void Pick()
+// A picked caster off screen still draws, since its shadow may be in view.
+static void UncullPicks()
 {
-    bPicked = true;
-    nPicks = 0;
+    for (int32_t i = 0; i < nPicks; ++i)
+    {
+        auto& nCull = *reinterpret_cast<int32_t*>(aPicks[i] + engine::nEntityCull);
+        if (nCull == engine::nCulled)
+            nCull = engine::nNotCulled;
+    }
+}
 
-    if (!SunCastsShadows())
+static void CullDone_Hook(SafetyHookContext&)
+{
+    nPicks = 0;
+    if (!bShadows || !SunCastsShadows())
         return;
 
-    RankCasters();
-
-    const auto nNow = *reinterpret_cast<const int32_t*>(g.nRdFlags - engine::nSceneTime);
+    const auto nScene = g.nSunDir - engine::nRefdefToSun;
+    const auto nNow = *reinterpret_cast<const int32_t*>(nScene + engine::nSceneTime);
     const auto fStep = nLastTime == nNoTime ? 0.0f : static_cast<float>(nNow - nLastTime) * 0.001f;
     nLastTime = nNow;
 
+    RankCasters(nScene);
     LatchPicks((std::max)(fStep, 0.0f));
+    UncullPicks();
 }
 
 static bool Picked(uintptr_t nEntity)
@@ -764,6 +752,11 @@ static std::vector<GLsizei> aRunCounts;
 static std::vector<const void*> aRunOffsets;
 static std::vector<GLint> aRunBases;
 
+static const float* BatchVertices(const Caster& c, const Batch& b)
+{
+    return b.pXyz ? b.pXyz : c.aRaw.data() + b.nRaw;
+}
+
 static void Stage(const Caster& c, size_t nRunStart)
 {
     for (const auto& b : c.aBatches)
@@ -771,7 +764,7 @@ static void Stage(const Caster& c, size_t nRunStart)
         const auto nTriangles = b.nIndexes / 3;
         if (nTriangles <= 0)
             continue;
-        const auto* x = b.pXyz ? b.pXyz : c.aRaw.data() + b.nRaw;
+        const auto* x = BatchVertices(c, b);
         const auto* pIndex = b.pIndexes ? b.pIndexes : c.aIndexes.data() + b.nIndex;
 
         const auto nAt = aUpload.size();
@@ -821,6 +814,32 @@ static SunFrame MakeSunFrame(const float* pSun, float fSunLength)
     return s;
 }
 
+struct Box
+{
+    float aMin[3];
+    float aMax[3];
+};
+
+// World box of the caster as posed this frame.
+static Box MeasureCaster(const Caster& c)
+{
+    Box box{ { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } };
+    for (const auto& b : c.aBatches)
+    {
+        const auto* v = BatchVertices(c, b);
+        for (int32_t i = 0; i < b.nVertices; ++i, v += b.nStride)
+        {
+            for (int32_t a = 0; a < 3; ++a)
+            {
+                const auto f = Dot(b.W + a * 4, v) + b.W[a * 4 + 3];
+                box.aMin[a] = (std::min)(box.aMin[a], f);
+                box.aMax[a] = (std::max)(box.aMax[a], f);
+            }
+        }
+    }
+    return box;
+}
+
 // A caster's world box measured along R, U and F.
 struct Extent
 {
@@ -829,12 +848,17 @@ struct Extent
 };
 
 // Like Call of Duty 2, the box along the sun is fitted to the caster's world box corners.
-static Extent FitExtent(const float* B, const SunFrame& s)
+static Extent FitExtent(const Box& box, const SunFrame& s)
 {
     Extent e{ { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } };
     for (int32_t nCorner = 0; nCorner < 8; ++nCorner)
     {
-        const float w[3] = { B[(nCorner & 1) ? 3 : 0], B[(nCorner & 2) ? 4 : 1], B[(nCorner & 4) ? 5 : 2] };
+        const float w[3] =
+        {
+            (nCorner & 1) ? box.aMax[0] : box.aMin[0],
+            (nCorner & 2) ? box.aMax[1] : box.aMin[1],
+            (nCorner & 4) ? box.aMax[2] : box.aMin[2],
+        };
         const float l[3] = { Dot(w, s.R), Dot(w, s.U), Dot(w, s.F) };
         for (int32_t a = 0; a < 3; ++a)
         {
@@ -922,7 +946,7 @@ static int32_t FitCookies(const SunFrame& s)
         if (!pCaster)
             continue;
 
-        const auto extent = FitExtent(aBoxes[k], s);
+        const auto extent = FitExtent(MeasureCaster(*pCaster), s);
         aRunFirst[nCookies] = aRuns.size();
         Stage(*pCaster, aRuns.size());
         StoreCookie(nCookies, extent, s, aFades[k]);
@@ -930,31 +954,6 @@ static int32_t FitCookies(const SunFrame& s)
     }
     aRunFirst[nCookies] = aRuns.size();
     return nCookies;
-}
-
-// Cookie atlas once, and a caster mask matching the render target.
-static bool EnsureTargets(int32_t nTexW, int32_t nTexH)
-{
-    if (!bCookies)
-        bCookies = MakeCookies();
-    if (!bCookies || (nMaskW == nTexW && nMaskH == nTexH))
-        return bCookies;
-
-    if (!nMaskTex)
-    {
-        glGenTextures(1, &nMaskTex);
-        glGenFramebuffers(1, &nMaskFrame);
-    }
-    glBindTexture(GL_TEXTURE_2D, nMaskTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, nRGBA8, nTexW, nTexH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glBindFramebuffer(nFramebuffer, nMaskFrame);
-    glFramebufferTexture2D(nFramebuffer, nColorAttachment0, GL_TEXTURE_2D, nMaskTex, 0);
-    nMaskW = nTexW;
-    nMaskH = nTexH;
-    bCookies = glCheckFramebufferStatus(nFramebuffer) == nComplete;
-    return bCookies;
 }
 
 template<class F>
@@ -980,19 +979,6 @@ static void CookieTimesSurface(const float* C, const float* W, float* K)
         {
             const auto fOrigin = j == 3 ? C[r * 4 + 3] : 0.0f;
             K[r * 4 + j] = C[r * 4] * W[j] + C[r * 4 + 1] * W[4 + j] + C[r * 4 + 2] * W[8 + j] + fOrigin;
-        }
-    }
-}
-
-// View times the surface matrix, column major.
-static void ViewTimesSurface(const float* V, const float* W, float* M)
-{
-    for (int32_t j = 0; j < 4; ++j)
-    {
-        for (int32_t r = 0; r < 4; ++r)
-        {
-            const auto fOrigin = j == 3 ? V[12 + r] : 0.0f;
-            M[j * 4 + r] = V[r] * W[j] + V[4 + r] * W[4 + j] + V[8 + r] * W[8 + j] + fOrigin;
         }
     }
 }
@@ -1096,42 +1082,6 @@ struct ScreenView
     float fBy;
 };
 
-// Numbers each caster where its own surface is the visible one, so it never shadows itself.
-static void DrawCasterMask(int32_t nCookies, const ScreenView& v)
-{
-    glBindFramebuffer(nFramebuffer, nMaskFrame);
-    glViewport(v.nX, v.nY, v.nW, v.nH);
-    glDepthRange(0.0, 1.0);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glUseProgram(nMask);
-    glUniform2f(Uniform(nMask, "px"), v.fPxX, v.fPxY);
-    glUniform2f(Uniform(nMask, "z"), v.pProj[10], v.pProj[14]);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadMatrixf(v.pProj);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-
-    const auto* V = reinterpret_cast<const float*>(g.nViewMatrix);
-    const auto nMaskId = Uniform(nMask, "c");
-    for (int32_t i = 0; i < nCookies; ++i)
-    {
-        const auto f = static_cast<float>(i + 1) / 255.0f;
-        glUniform4f(nMaskId, f, f, f, f);
-        DrawRuns(i, [&](const float* W)
-        {
-            float M[16];
-            ViewTimesSurface(V, W, M);
-            glLoadMatrixf(M);
-        });
-    }
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-}
-
 static float FogMode(const engine::Fog& fog)
 {
     if (!fog.nEnabled)
@@ -1143,7 +1093,7 @@ static float FogMode(const engine::Fog& fog)
     return 3.0f;
 }
 
-// Darkens the scene behind every cookie. The mask goes on unit 2 and the engine's binding is put back after.
+// Darkens the world behind every cookie. Like Call of Duty 2, models receive nothing.
 static void DrawReceivers(int32_t nCookies, const ScreenView& v, const float* pSunDir, const SunLight& light)
 {
     const auto& fog = *reinterpret_cast<const engine::Fog*>(g.nFog);
@@ -1151,10 +1101,6 @@ static void DrawReceivers(int32_t nCookies, const ScreenView& v, const float* pS
     const auto* pProj = v.pProj;
     const auto fTileX = static_cast<float>(nCookie - 2) / nAtlasW;
     const auto fTileY = static_cast<float>(nCookie - 2) / nAtlasH;
-
-    glActiveTexture(nTexture0 + 2);
-    glBindTexture(GL_TEXTURE_2D, nMaskTex);
-    glActiveTexture(nTexture0);
 
     glViewport(v.nX, v.nY, v.nW, v.nH);
     glBindFramebuffer(nFramebuffer, v.nDraw);
@@ -1174,16 +1120,16 @@ static void DrawReceivers(int32_t nCookies, const ScreenView& v, const float* pS
     glUniform4f(Uniform(nReceiver, "fg"), FogMode(fog), fog.fStart, fog.fEnd, fog.fDensity);
     glUniform3f(Uniform(nReceiver, "sl"), pSunDir[0], pSunDir[1], pSunDir[2]);
     glUniform2f(Uniform(nReceiver, "sh"), light.fDirect, light.fRest);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_EQUAL, 0, nNoReceiveBit);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     Quad();
     glDisable(GL_BLEND);
+    glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-    glActiveTexture(nTexture0 + 2);
-    glBindTexture(GL_TEXTURE_2D, reinterpret_cast<const GLuint*>(g.nTextureCache)[2]);
-    glActiveTexture(nTexture0);
 }
 
 // vid_restart makes a new context, so everything is built again in it.
@@ -1212,7 +1158,12 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     const auto light = ReadSunLight(nWorld);
     const auto frame = MakeSunFrame(pSun, fSunLength);
     const auto nCookies = FitCookies(frame);
-    if (!nCookies || !EnsureTargets(nX + nW, nY + nH))
+    if (!nCookies)
+        return;
+
+    if (!bCookies)
+        bCookies = MakeCookies();
+    if (!bCookies)
         return;
 
     const ScreenView view{ nDraw, pProj, nX, nY, nW, nH, fPxX, fPxY, fAx, fAy, fBx, fBy };
@@ -1222,7 +1173,6 @@ export void DrawShadows(GLint nDraw, const float* pProj, int32_t nX, int32_t nY,
     BeginCasterArrays();
     RenderCookies(nCookies);
     BlurCookies(nCookies);
-    DrawCasterMask(nCookies, view);
     EndCasterArrays();
     DrawReceivers(nCookies, view, aSunDir, light);
 }
@@ -1405,8 +1355,6 @@ static void SurfaceReturn_Hook(SafetyHookContext&)
         return;
     if (!bRigid && !IsTessUsable(span, nShader))
         return;
-    if (!bPicked)
-        Pick();
     if (!Picked(nEntity))
         return;
 
@@ -1423,6 +1371,11 @@ static void SurfaceReturn_Hook(SafetyHookContext&)
         AddTess(*pCaster, W, span);
 }
 
+export bool ShadowsEnabled()
+{
+    return bShadows;
+}
+
 export bool ShadowsPending()
 {
     return bShadows && nCasters;
@@ -1432,7 +1385,6 @@ export bool ShadowsPending()
 export void EndShadowFrame()
 {
     nCasters = 0;
-    bPicked = false;
     if (!bShadows)
         ResetCutoff();
 }
@@ -1452,6 +1404,13 @@ static bool WorldStoreReady()
         Matches(g.nWorldStore + sizeof(bStore), &g.nWorld, sizeof(g.nWorld));
 }
 
+// push 4, push the frustum planes
+static bool CullDoneReady()
+{
+    static constexpr uint8_t bPush[] = { 0x6A, 0x04, 0x68 };
+    return Matches(g.nCullDone, bPush, sizeof(bPush));
+}
+
 static void WorldStore_Hook(SafetyHookContext&)
 {
     ResetCutoff();
@@ -1468,10 +1427,11 @@ public:
 
             std::thread([]()
             {
-                if (!WaitUntil([]() { return SurfaceCallsReady() && WorldStoreReady(); }))
+                if (!WaitUntil([]() { return SurfaceCallsReady() && WorldStoreReady() && CullDoneReady(); }))
                     return;
 
                 WorldStoreHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nWorldStore), WorldStore_Hook);
+                CullDoneHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCullDone), CullDone_Hook);
                 for (int32_t i = 0; i < 2; ++i)
                 {
                     const auto pCall = reinterpret_cast<void*>(g.aSurfaceCall[i]);
