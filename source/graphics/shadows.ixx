@@ -148,6 +148,20 @@ namespace engine
     constexpr uintptr_t nEntityCull = 0x2B4;
     constexpr int32_t nCulled = 2;
     constexpr int32_t nNotCulled = 0;
+    // Set once the light grid has lit the entity (0x4ABDC0), then how many lights reach it and the lights.
+    constexpr uintptr_t nEntityLit = 0xA1;
+    constexpr uintptr_t nEntityLightCount = 0xCC;
+    constexpr uintptr_t nEntityLights = 0xD0;
+    constexpr int32_t nMaxEntityLights = 8;
+    constexpr int32_t nSunLight = 1;
+
+    // The weight is how much of the light reaches the entity.
+    struct EntityLight
+    {
+        const int32_t* pType;
+        float fWeight;
+    };
+
     // The model's name is its first field.
     constexpr uintptr_t nInfoBounds = 0x04;
     constexpr uintptr_t nBoundsMin = 0x4C;
@@ -934,6 +948,23 @@ static void ResetUpload()
     aRunBases.clear();
 }
 
+// How much sun reaches a caster. Like Call of Duty 2, shadows vanish in baked shade.
+static float SunOnCaster(uintptr_t nEntity)
+{
+    if (!*reinterpret_cast<const uint8_t*>(nEntity + engine::nEntityLit))
+        return 1.0f;
+
+    const auto nListed = *reinterpret_cast<const int32_t*>(nEntity + engine::nEntityLightCount);
+    const auto nCount = (std::min)(nListed, engine::nMaxEntityLights);
+    const auto* pLights = reinterpret_cast<const engine::EntityLight*>(nEntity + engine::nEntityLights);
+    for (int32_t i = 0; i < nCount; ++i)
+    {
+        if (*pLights[i].pType == engine::nSunLight)
+            return (std::min)(pLights[i].fWeight, 1.0f);
+    }
+    return 0.0f;
+}
+
 // Stages every picked caster that copied triangles this frame and returns how many cookies there are.
 static int32_t FitCookies(const SunFrame& s)
 {
@@ -943,13 +974,14 @@ static int32_t FitCookies(const SunFrame& s)
     for (int32_t k = 0; k < nPicks; ++k)
     {
         const auto* pCaster = FindCaster(aPicks[k]);
-        if (!pCaster)
+        const auto fSun = SunOnCaster(aPicks[k]);
+        if (!pCaster || fSun <= 0.0f)
             continue;
 
         const auto extent = FitExtent(MeasureCaster(*pCaster), s);
         aRunFirst[nCookies] = aRuns.size();
         Stage(*pCaster, aRuns.size());
-        StoreCookie(nCookies, extent, s, aFades[k]);
+        StoreCookie(nCookies, extent, s, aFades[k] * fSun);
         ++nCookies;
     }
     aRunFirst[nCookies] = aRuns.size();
