@@ -51,6 +51,8 @@ namespace engine
         uintptr_t nModelInfo;
         // The refdef entity ceiling, MAX_REFENTITIES.
         uintptr_t nMaxEntities;
+        // RE_LoadWorldMap setting tr.world, its last step.
+        uintptr_t nWorldStore;
     };
 
     // tess.indexes is where the surface functions append (0x5070E0 writes 0x01618C40 + numIndexes * 2, UO 0x50C6B0).
@@ -65,6 +67,7 @@ namespace engine
         0x50,
         0x18,
         0x800,
+        0x004D3998,
     };
 
     constexpr Addresses kUO
@@ -78,6 +81,7 @@ namespace engine
         0x54,
         0x1C,
         0x800,
+        0x004DE9C9,
     };
 
     // Multiplayer's renderer carries United Offensive's model layout and half the entities.
@@ -92,6 +96,7 @@ namespace engine
         0x54,
         0x1C,
         0x400,
+        0x005020B2,
     };
 
     constexpr Addresses kUOMP
@@ -105,6 +110,7 @@ namespace engine
         0x54,
         0x1C,
         0x400,
+        0x0050E729,
     };
 
     constexpr uintptr_t nShaderSort = 0x58;
@@ -125,6 +131,8 @@ namespace engine
     constexpr uint32_t nNoShadowFx = 0x1C;
     // refdef num_entities sits just before the entities pointer.
     constexpr uintptr_t nEntityCount = 4;
+    // refdef time in milliseconds sits just before rdflags.
+    constexpr uintptr_t nSceneTime = 4;
 
     // An xmodel entity's axis and origin, model, and the cull result 0x4D8D80 leaves (2 is culled, 0x5069C2 skips it).
     // Its box is the model bounds scaled by the longest axis and moved to the origin, nothing rotated.
@@ -333,7 +341,6 @@ static fnAttachTex glFramebufferTexture2D{};
 static fnCheck glCheckFramebufferStatus{};
 static fnEnum glActiveTexture{};
 static fnMultiDraw glMultiDrawElementsBaseVertex{};
-static fnGen glGenBuffers{};
 static fnBufferData glBufferData{};
 
 static constexpr int32_t nCookie = 128;
@@ -387,7 +394,8 @@ static GLuint nMaskFrame = 0;
 static GLsizei nMaskW = 0;
 static GLsizei nMaskH = 0;
 static GLint nTexCoordUnits = 1;
-static GLuint aBuffers[2]{};
+// The engine numbers its own buffers from 1 up without asking GL, so ours stay far above them.
+static constexpr GLuint aBuffers[2]{ 0x50460001, 0x50460002 };
 static std::vector<Caster> aCasters;
 static size_t nCasters = 0;
 static bool bShadows = false;
@@ -395,6 +403,7 @@ static bool bReady = false;
 static HGLRC hContext{};
 static std::vector<std::tuple<GLuint, const char*, GLint>> aCache;
 static SafetyHookMid aSurfaceHooks[4]{};
+static SafetyHookMid WorldStoreHook{};
 static uintptr_t nSurface = 0;
 static int32_t nSurfaceVertices = 0;
 static int32_t nSurfaceIndexes = 0;
@@ -453,7 +462,6 @@ static bool Build()
     glCheckFramebufferStatus = Get<fnCheck>("glCheckFramebufferStatus", "glCheckFramebufferStatusEXT");
     glActiveTexture = Get<fnEnum>("glActiveTexture", "glActiveTextureARB");
     glMultiDrawElementsBaseVertex = Get<fnMultiDraw>("glMultiDrawElementsBaseVertex");
-    glGenBuffers = Get<fnGen>("glGenBuffers", "glGenBuffersARB");
     glBufferData = Get<fnBufferData>("glBufferData", "glBufferDataARB");
 
     const bool bShaders = glCreateShader && glShaderSource && glCompileShader && glCreateProgram && glAttachShader &&
@@ -461,7 +469,7 @@ static bool Build()
     const bool bUniforms = glUniform1i && glUniform2f && glUniform3f && glUniform4f && glUniform4fv;
     const bool bTargets = glGenFramebuffers && glBindFramebuffer && glFramebufferTexture2D && glCheckFramebufferStatus;
     const bool bArrays = glBindBuffer && glClientActiveTexture && glActiveTexture && glMultiDrawElementsBaseVertex &&
-        glGenBuffers && glBufferData;
+        glBufferData;
     if (!bShaders || !bUniforms || !bTargets || !bArrays)
         return false;
 
@@ -484,7 +492,6 @@ static bool Build()
     nMaskW = nMaskH = 0;
     aCache.clear();
     glGetIntegerv(nMaxTexCoords, &nTexCoordUnits);
-    glGenBuffers(2, aBuffers);
     return true;
 }
 
@@ -582,8 +589,17 @@ static float aBoxes[nMaxCookies][6];
 static float aFades[nMaxCookies];
 static int32_t nPicks = 0;
 static bool bPicked = false;
-static float fCutoff = 0.0001f;
-static ULONGLONG nLastTick = 0;
+// Call of Duty 2 starts every level from these, so shadows are there on the first frame.
+static constexpr float fStartCutoff = 10.0f;
+static constexpr int32_t nNoTime = -1;
+static float fCutoff = fStartCutoff;
+static int32_t nLastTime = nNoTime;
+
+static void ResetCutoff()
+{
+    fCutoff = fStartCutoff;
+    nLastTime = nNoTime;
+}
 
 struct Rank
 {
@@ -715,11 +731,11 @@ static void Pick()
 
     RankCasters();
 
-    const auto nNow = GetTickCount64();
-    const auto fStep = nLastTick ? static_cast<float>(nNow - nLastTick) * 0.001f : 0.0f;
-    nLastTick = nNow;
+    const auto nNow = *reinterpret_cast<const int32_t*>(g.nRdFlags - engine::nSceneTime);
+    const auto fStep = nLastTime == nNoTime ? 0.0f : static_cast<float>(nNow - nLastTime) * 0.001f;
+    nLastTime = nNow;
 
-    LatchPicks(fStep);
+    LatchPicks((std::max)(fStep, 0.0f));
 }
 
 static bool Picked(uintptr_t nEntity)
@@ -1417,6 +1433,8 @@ export void EndShadowFrame()
 {
     nCasters = 0;
     bPicked = false;
+    if (!bShadows)
+        ResetCutoff();
 }
 
 // call [ecx*4+...] at both surface calls once the exe is unpacked.
@@ -1424,6 +1442,19 @@ static bool SurfaceCallsReady()
 {
     static constexpr uint8_t bCall[] = { 0xFF, 0x14, 0x8D };
     return Matches(g.aSurfaceCall[0], bCall, sizeof(bCall)) && Matches(g.aSurfaceCall[1], bCall, sizeof(bCall));
+}
+
+// mov [tr.world], imm32
+static bool WorldStoreReady()
+{
+    static constexpr uint8_t bStore[] = { 0xC7, 0x05 };
+    return Matches(g.nWorldStore, bStore, sizeof(bStore)) &&
+        Matches(g.nWorldStore + sizeof(bStore), &g.nWorld, sizeof(g.nWorld));
+}
+
+static void WorldStore_Hook(SafetyHookContext&)
+{
+    ResetCutoff();
 }
 
 class Shadows
@@ -1437,8 +1468,10 @@ public:
 
             std::thread([]()
             {
-                if (!WaitUntil(SurfaceCallsReady))
+                if (!WaitUntil([]() { return SurfaceCallsReady() && WorldStoreReady(); }))
                     return;
+
+                WorldStoreHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nWorldStore), WorldStore_Hook);
                 for (int32_t i = 0; i < 2; ++i)
                 {
                     const auto pCall = reinterpret_cast<void*>(g.aSurfaceCall[i]);
