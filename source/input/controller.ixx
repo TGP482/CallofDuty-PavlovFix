@@ -1755,7 +1755,7 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     const auto fDelta = *reinterpret_cast<int32_t*>(engine::g.nFrameTime) * 0.001f;
 
     // Zero delta gives a neutral result, so the mouse gets no assist.
-    const auto& assist = AimAssistFrame(bPadActive ? fDelta : 0.0f, fLookX, bAdsHeld);
+    const auto& assist = AimAssistFrame(bPadActive ? fDelta : 0.0f, bAdsHeld);
 
     pAngles[1] += assist.fYawAdjust * fDelta + assist.fYawSnap;
     pAngles[0] += assist.fPitchSnap;
