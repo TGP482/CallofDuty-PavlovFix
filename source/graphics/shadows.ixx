@@ -46,7 +46,7 @@ namespace engine
         uintptr_t nTessIndexes;
         // Byte per model part naming the bone its rigid surfaces ride on (0x506DD0, UO 0x50C370).
         uintptr_t nPartBone;
-        // Model field holding the bounds, as the entity cull reads them (0x4D8910, UO 0x4E3B60).
+        // Model's list of parts. The entity cull reads the bounds of the first (0x4D8910, UO 0x4E3B60).
         uintptr_t nModelInfo;
         // The refdef entity ceiling, MAX_REFENTITIES.
         uintptr_t nMaxEntities;
@@ -162,7 +162,8 @@ namespace engine
         float fWeight;
     };
 
-    // The model's name is its first field.
+    // Body, head, gear and weapon are parts of one model. A part's name is its first field.
+    constexpr uintptr_t nModelParts = 0x16;
     constexpr uintptr_t nInfoBounds = 0x04;
     constexpr uintptr_t nBoundsMin = 0x4C;
     constexpr uintptr_t nBoundsMax = 0x58;
@@ -629,6 +630,26 @@ static bool IsTree(const char* szModel)
     return false;
 }
 
+// Like Call of Duty 2, the bounds of every part add up, so a soldier's shadow reaches further than a prop's.
+static float ModelSize(uintptr_t nModel)
+{
+    float aSize[3]{};
+    const auto nParts = *reinterpret_cast<const uint8_t*>(nModel + engine::nModelParts);
+    const auto* pParts = reinterpret_cast<const uintptr_t*>(nModel + g.nModelInfo);
+    for (int32_t i = 0; i < nParts; ++i)
+    {
+        const auto nBounds = pParts[i] ? *reinterpret_cast<const uintptr_t*>(pParts[i] + engine::nInfoBounds) : 0;
+        if (!nBounds)
+            continue;
+
+        const auto* pMin = reinterpret_cast<const float*>(nBounds + engine::nBoundsMin);
+        const auto* pMax = reinterpret_cast<const float*>(nBounds + engine::nBoundsMax);
+        for (int32_t a = 0; a < 3; ++a)
+            aSize[a] += pMax[a] - pMin[a];
+    }
+    return (std::max)({ aSize[0], aSize[1], aSize[2] });
+}
+
 static std::optional<Rank> RankEntity(uintptr_t e, const float* pEye)
 {
     const auto nModel = *reinterpret_cast<const uintptr_t*>(e + engine::nEntityModel);
@@ -638,14 +659,11 @@ static std::optional<Rank> RankEntity(uintptr_t e, const float* pEye)
         return std::nullopt;
 
     const auto nInfo = *reinterpret_cast<const uintptr_t*>(nModel + g.nModelInfo);
-    const auto nBounds = nInfo ? *reinterpret_cast<const uintptr_t*>(nInfo + engine::nInfoBounds) : 0;
-    if (!nBounds || IsTree(*reinterpret_cast<const char* const*>(nInfo)))
+    if (!nInfo || IsTree(*reinterpret_cast<const char* const*>(nInfo)))
         return std::nullopt;
 
     const auto* pOrigin = reinterpret_cast<const float*>(e + engine::nEntityOrigin);
-    const auto* pMin = reinterpret_cast<const float*>(nBounds + engine::nBoundsMin);
-    const auto* pMax = reinterpret_cast<const float*>(nBounds + engine::nBoundsMax);
-    const auto fSize = (std::max)({ pMax[0] - pMin[0], pMax[1] - pMin[1], pMax[2] - pMin[2] });
+    const auto fSize = ModelSize(nModel);
     if (!(fSize > 0.0f))
         return std::nullopt;
 
