@@ -96,7 +96,7 @@ static constexpr Choice aButtonLayouts[] = { { "DEFAULT", 0 }, { "SWAPPED", 1 } 
 // The ini keeps 1 for the refresh rate and 0 for unlocked.
 static constexpr Choice aMaxFrameRates[] =
 {
-    { "30", 30 }, { "60", 60 }, { "75", 75 }, { "90", 90 }, { "120", 120 }, { "144", 144 }, { "165", 165 },
+    { "30", 30 }, { "60", 60 }, { "75", 75 }, { "90", 90 }, { "100", 100 }, { "120", 120 }, { "144", 144 }, { "165", 165 },
     { "240", 240 }, { "360", 360 }, { "REFRESH RATE", 1 }, { "UNLIMITED", 0 },
 };
 

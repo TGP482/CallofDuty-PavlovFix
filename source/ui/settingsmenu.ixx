@@ -20,12 +20,27 @@ struct GameAddresses
     uintptr_t nCbufExecuteText;
     uintptr_t nUiCvarSet;
     uintptr_t nUiCvarVariableValue;
+    uintptr_t nUiMultiSetting;   // in Item_Multi_Setting, the text a list shows, once the item is in EAX
+    size_t nItemCvar;
+    size_t nItemTypeData;
 };
 
-static constexpr GameAddresses kBase{ 0x0043BF40, 0x0043C0E0, 0x0043C1C0, 0x00420AC0, 0x17F20, 0x17F40 };
-static constexpr GameAddresses kUO{ 0x0043DF30, 0x0043E090, 0x0043E180, 0x00421FB0, 0x18600, 0x18620 };
-static constexpr GameAddresses kBaseMP{ 0x00446810, 0x004469A0, 0x00446A80, 0x0042A180, 0x19CA0, 0x19CC0 };
-static constexpr GameAddresses kUOMP{ 0x00448950, 0x00448AB0, 0x00448BA0, 0x0042BCF0, 0x1D2C0, 0x1D2E0 };
+static constexpr GameAddresses kBase
+{
+    0x0043BF40, 0x0043C0E0, 0x0043C1C0, 0x00420AC0, 0x17F20, 0x17F40, 0x10BB1, 0x118, 0x254
+};
+static constexpr GameAddresses kUO
+{
+    0x0043DF30, 0x0043E090, 0x0043E180, 0x00421FB0, 0x18600, 0x18620, 0x110DA, 0x11C, 0x258
+};
+static constexpr GameAddresses kBaseMP
+{
+    0x00446810, 0x004469A0, 0x00446A80, 0x0042A180, 0x19CA0, 0x19CC0, 0x12DE1, 0x118, 0x254
+};
+static constexpr GameAddresses kUOMP
+{
+    0x00448950, 0x00448AB0, 0x00448BA0, 0x0042BCF0, 0x1D2C0, 0x1D2E0, 0x1577A, 0x118, 0x254
+};
 
 static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
@@ -60,6 +75,18 @@ static constexpr size_t nScriptBuffer = 0x104;
 
 static constexpr auto szMenuFile = "ui/pavlovfix.menu";
 
+// The engine takes no more in a cvarFloatList. A longer list gets this many of its choices at a time,
+// see SlideList.
+static constexpr size_t nMaxChoices = 31;
+
+struct MultiDef
+{
+    const char* aLabels[32];
+    const char* aStrings[32];
+    float aValues[32];
+    int32_t nCount;
+};
+
 enum class Kind { YesNo, List, Scale };
 
 using Choices = std::vector<std::pair<std::string, float>>;
@@ -83,11 +110,15 @@ struct Page
     std::vector<Row> aRows;
 };
 
-static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep, const char* szSuffix = "")
+// Whole steps, each worth 1 / nDivisor, so 0.1 steps do not drift.
+static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep, const char* szSuffix = "", int32_t nDivisor = 1)
 {
     Choices a;
     for (auto i = nFirst; i <= nLast; i += nStep)
-        a.emplace_back(std::to_string(i) + szSuffix, static_cast<float>(i));
+    {
+        const auto fValue = static_cast<float>(i) / nDivisor;
+        a.emplace_back(std::format("{}{}", fValue, szSuffix), fValue);
+    }
     return a;
 }
 
@@ -95,7 +126,8 @@ static std::vector<Page> aPages =
 {
     { "pavlovfix_display", "Display", {
         { "Max Frame Rate:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
-            { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 } } },
+            { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "90Hz", 90 },
+              { "100Hz", 100 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 }, { "360Hz", 360 } } },
         { "FPS Counter:", "Display", "FPSCounter", PREF_FPSCOUNTER, Kind::YesNo },
         { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
         { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
@@ -114,13 +146,13 @@ static std::vector<Page> aPages =
         { "Pickup Glow:", "Graphics", "PickupGlow", PREF_PICKUPGLOW, Kind::YesNo, {}, true },
     } },
     { "pavlovfix_fov", "Field of View", {
-        { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(60, 120, 5) },
-        { "Viewmodel FOV:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(50, 120, 5) },
+        { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(45, 140, 1) },
+        { "Viewmodel FOV:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(45, 140, 1) },
     } },
     { "pavlovfix_controller", "Controller", {
         { "Stick Layout:", "Controller", "StickLayout", PREF_STICKLAYOUT, Kind::List, { { "Default", 0 }, { "Southpaw", 1 } } },
         { "Button Layout:", "Controller", "ButtonLayout", PREF_BUTTONLAYOUT, Kind::List, { { "Default", 0 }, { "Swapped", 1 } } },
-        { "Look Sensitivity:", "Controller", "LookSensitivity", PREF_LOOKSENSITIVITY, Kind::List, Steps(1, 10, 1) },
+        { "Look Sensitivity:", "Controller", "LookSensitivity", PREF_LOOKSENSITIVITY, Kind::List, Steps(1, 200, 1, "", 10) },
         { "Invert X Axis:", "Controller", "InvertXAxis", PREF_INVERTXAXIS, Kind::YesNo },
         { "Invert Y Axis:", "Controller", "InvertYAxis", PREF_INVERTYAXIS, Kind::YesNo },
         { "Vibration Strength:", "Controller", "Vibration", PREF_VIBRATION, Kind::List, Steps(0, 200, 10, "%") },
@@ -165,7 +197,7 @@ static std::string ScaleLabel(float fPercent)
 static Choices ScaleChoices()
 {
     Choices a;
-    for (auto f = 50.0f; f <= 200.0f; f += 25.0f)
+    for (auto f = 20.0f; f <= 200.0f; f += 5.0f)
     {
         const auto nX = ScalePixels(nWindowW, f), nY = ScalePixels(nWindowH, f);
         if (nWindowW <= 0 || (nX >= 320 && nY >= 240 && nX <= 8192 && nY <= 8192))
@@ -183,7 +215,7 @@ static float Current(const Row& r)
     if (nX <= 0 || nWindowW <= 0)
         return 100.0f;
 
-    return std::round(nX * 100.0f / nWindowW / 25.0f) * 25.0f;
+    return std::round(nX * 100.0f / nWindowW);
 }
 
 // An ini value off the list still gets a slot, or the arrows would show a blank.
@@ -208,8 +240,8 @@ static std::string RowItem(const Row& r, int32_t nY)
     if (r.eKind != Kind::YesNo)
     {
         s += "cvarFloatList {";
-        for (const auto& [szLabel, fValue] : r.aChoices)
-            s += std::format(" \"{}\" {}", szLabel, Number(fValue));
+        for (size_t i = 0; i < (std::min)(r.aChoices.size(), nMaxChoices); ++i)
+            s += std::format(" \"{}\" {}", r.aChoices[i].first, Number(r.aChoices[i].second));
         s += " } ";
     }
 
@@ -412,6 +444,60 @@ static float CvarValue(const std::string& szName)
     return nUi ? reinterpret_cast<float(__cdecl*)(const char*)>(nUi + g.nUiCvarVariableValue)(szName.c_str()) : 0.0f;
 }
 
+static const Row* FindLongRow(std::string_view cvar)
+{
+    for (const auto& p : aPages)
+        for (const auto& r : p.aRows)
+            if (r.aChoices.size() > nMaxChoices && cvar == Cvar(r))
+                return &r;
+
+    return nullptr;
+}
+
+static size_t NearestChoice(const Choices& a, float f)
+{
+    const auto Distance = [f](const auto& c) { return std::fabs(c.second - f); };
+    const auto IsNearer = [Distance](const auto& x, const auto& y) { return Distance(x) < Distance(y); };
+    return std::min_element(a.begin(), a.end(), IsNearer) - a.begin();
+}
+
+// Keeps the current value in the middle of what the list holds, with the ends joined, so it steps and
+// wraps as if it held every choice.
+static void SlideList(MultiDef& multi, const Row& r)
+{
+    constexpr auto nMiddle = nMaxChoices / 2;
+    const auto& a = r.aChoices;
+    const auto nCurrent = NearestChoice(a, CvarValue(Cvar(r)));
+    if (multi.aValues[nMiddle] == a[nCurrent].second)
+        return;
+
+    for (size_t i = 0; i < nMaxChoices; ++i)
+    {
+        const auto& [szLabel, fValue] = a[(nCurrent + a.size() - nMiddle + i) % a.size()];
+        multi.aLabels[i] = szLabel.c_str();
+        multi.aValues[i] = fValue;
+    }
+}
+
+// Runs for every list drawn, so it is in place before a key can step it.
+static void MultiSetting_Hook(SafetyHookContext& ctx)
+{
+    const auto* szCvar = *reinterpret_cast<const char**>(ctx.eax + g.nItemCvar);
+    auto* pMulti = *reinterpret_cast<MultiDef**>(ctx.eax + g.nItemTypeData);
+    if (!szCvar || !pMulti)
+        return;
+
+    if (const auto* pRow = FindLongRow(szCvar))
+        SlideList(*pMulti, *pRow);
+}
+
+// The ui dll is reloaded on every vid_restart at a new base, so the old hook is left behind.
+static void HookUi()
+{
+    if (const auto nUi = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll())))
+        new SafetyHookMid(safetyhook::create_mid(reinterpret_cast<void*>(nUi + g.nUiMultiSetting), MultiSetting_Hook));
+}
+
 static void Load()
 {
     for (auto& p : aPages)
@@ -491,6 +577,10 @@ class SettingsMenu
 public:
     SettingsMenu()
     {
-        PavlovFix::onInitEvent() += []() { std::thread(HookEngine).detach(); };
+        PavlovFix::onInitEvent() += []()
+        {
+            std::thread(HookEngine).detach();
+            CallbackHandler::RegisterCallback(UiDll(), HookUi);
+        };
     }
 } SettingsMenu;
