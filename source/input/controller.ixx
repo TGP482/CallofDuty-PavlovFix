@@ -1704,6 +1704,18 @@ static void AddMove(uint8_t* pCmd, size_t nOffset, float fValue)
     *pMove = static_cast<int8_t>(std::clamp(nTotal, -127, 127));
 }
 
+// Stretches the stick's circle to the keyboard's square, so a full diagonal gives both axes in full like
+// two keys do. Without it the engine's diagonal runs at 0.707.
+static float SquareScale(float fX, float fY)
+{
+    const auto fMajor = (std::max)(std::abs(fX), std::abs(fY));
+    if (fMajor == 0.0f)
+        return 1.0f;
+
+    const auto fRatio = (std::min)(std::abs(fX), std::abs(fY)) / fMajor;
+    return std::sqrt(1.0f + fRatio * fRatio);
+}
+
 // Zoom slows the look with the view, so scopes and binoculars stay steady. Multiplayer's fov is not
 // read, so there the ads fraction scales it.
 static float ZoomLookScale()
@@ -1763,8 +1775,9 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
     if (fMoveForward == 0.0f && fMoveRight == 0.0f && fLookX == 0.0f && fLookY == 0.0f)
         return;
 
-    AddMove(pCmd, engine::nCmdForward, fMoveForward);
-    AddMove(pCmd, engine::nCmdRight, fMoveRight);
+    const auto fSquare = SquareScale(fMoveRight, fMoveForward);
+    AddMove(pCmd, engine::nCmdForward, fMoveForward * fSquare);
+    AddMove(pCmd, engine::nCmdRight, fMoveRight * fSquare);
     ApplyStickLook(pAngles, fDelta, assist);
 }
 
