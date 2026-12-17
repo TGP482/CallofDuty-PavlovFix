@@ -640,7 +640,7 @@ static void DrawDebug()
 
 static const Page aPages[] =
 {
-    { "PAVLOV FIX SETTINGS", SettingsRows() },
+    { "SETTINGS", SettingsRows() },
     { "CONTROLLER", aControllerRows },
     { "DEBUG", {}, DrawDebug },
 };
@@ -654,7 +654,7 @@ static int32_t PageCount()
 
 static void DrawTitle()
 {
-    static constexpr auto szTitle = "SETTINGS";
+    static constexpr auto szTitle = "PAVLOV FIX";
     const auto fPad = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(szTitle).x) * 0.5f;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(fPad, 0.0f));
     ImGui::TextUnformatted(szTitle);
