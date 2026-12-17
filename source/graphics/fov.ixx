@@ -117,6 +117,21 @@ export float ViewZoom()
     return fViewZoom;
 }
 
+// How the view weapon was last stretched, for the muzzle flash that hangs off it.
+export struct WeaponStretch
+{
+    float fScale = 1.0f;
+    float vRight[3]{};
+    float vUp[3]{};
+};
+
+static WeaponStretch lastStretch;
+
+export const WeaponStretch& LastWeaponStretch()
+{
+    return lastStretch;
+}
+
 static const auto& g = ForGame(cgame::kBase, cgame::kUO, cgame::kNone, cgame::kNone);
 // cgame is reloaded at a new base every map and every vid_restart, and a hook that is destroyed
 // writes its saved bytes back to the address it patched, which by then belongs to whatever the
@@ -218,7 +233,7 @@ static float Scale()
 }
 
 // Stretches the right and up components, leaves depth: what a narrower projection does to this model.
-static void ScaleAcrossView(float* pVec, const float* pRight, const float* pUp, float fScale)
+export void ScaleAcrossView(float* pVec, const float* pRight, const float* pUp, float fScale)
 {
     const float fRight = pVec[0] * pRight[0] + pVec[1] * pRight[1] + pVec[2] * pRight[2];
     const float fUp = pVec[0] * pUp[0] + pVec[1] * pUp[1] + pVec[2] * pUp[2];
@@ -231,6 +246,7 @@ static void ScaleAcrossView(float* pVec, const float* pRight, const float* pUp, 
 static void SubmitWeapon_Hook(SafetyHookContext& ctx)
 {
     const float fScale = Scale();
+    lastStretch.fScale = fScale;
     const uintptr_t nEntity = ctx.esp + g.nWeaponStackSlot;
 
     if (fScale != 1.0f)
@@ -238,6 +254,8 @@ static void SubmitWeapon_Hook(SafetyHookContext& ctx)
         const auto* pViewOrigin = reinterpret_cast<const float*>(nCgameBase + g.nViewOrigin);
         const auto* pRight = reinterpret_cast<const float*>(nCgameBase + g.nViewAxis + 12);
         const auto* pUp = reinterpret_cast<const float*>(nCgameBase + g.nViewAxis + 24);
+        std::copy_n(pRight, 3, lastStretch.vRight);
+        std::copy_n(pUp, 3, lastStretch.vUp);
 
         auto* pAxis = reinterpret_cast<float*>(nEntity + cgame::nEntAxis);
         auto* pOrigin = reinterpret_cast<float*>(nEntity + cgame::nEntOrigin);
