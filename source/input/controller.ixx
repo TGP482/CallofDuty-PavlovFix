@@ -756,6 +756,10 @@ static constexpr std::pair<std::string_view, PadBinding> aOtherBindings[] =
     { "+prone",       { BTN_B, true  } },
     { "+moveup",      { BTN_A, false } },
     { "raisestance",  { BTN_A, false } },
+    { "toggle cl_run",       { BTN_LT, true  } },
+    { "weaponslot primary",  { BTN_Y,  false } },
+    { "weaponslot primaryb", { BTN_Y,  false } },
+    { "weaponslot grenade",  { BTN_Y,  false } },
 };
 
 // The button a command sits on, for prompts. The layout only swaps pairs, so the same swap maps it back.
@@ -778,6 +782,11 @@ export std::optional<PadBinding> PadBindingFor(std::string_view command)
     if (binding)
         binding->nButton = std::countr_zero(ApplyLayout(static_cast<uint16_t>(1 << binding->nButton)));
     return binding;
+}
+
+export bool IsSouthpaw()
+{
+    return nStickLayout == 1;
 }
 
 static void ReleaseUse()
@@ -815,7 +824,7 @@ struct Sticks
 
 static Sticks SplitSticks(const PadState& state)
 {
-    const auto bSouthpaw = nStickLayout == 1;
+    const auto bSouthpaw = IsSouthpaw();
 
     Sticks sticks{};
     sticks.fMoveX = bSouthpaw ? state.fRightX : state.fLeftX;
