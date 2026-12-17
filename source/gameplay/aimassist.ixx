@@ -794,7 +794,6 @@ public:
                     return LogWarn("AimAssist: server frame not found, no aim assist");
 
                 ServerFrameEndHook = safetyhook::create_mid(g.nServerFrameEnd, ServerFrameEnd_Hook);
-                LogInfo("AimAssist: hook {}", ServerFrameEndHook.enabled());
             }).detach();
         };
     }

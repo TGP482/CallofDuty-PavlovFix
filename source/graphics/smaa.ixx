@@ -263,8 +263,6 @@ static bool Build()
     Allocate(nArea, nRG8, nAreaW, nAreaH, nRG, kSmaaArea);
     Allocate(nSearch, nR8, nSearchW, nSearchH, GL_RED, kSmaaSearch);
     nWidth = nHeight = 0;
-
-    LogInfo("SMAA: ready");
     return true;
 }
 
@@ -285,7 +283,6 @@ static bool Resize(GLsizei nW, GLsizei nH)
         bOk = bOk && glCheckFramebufferStatus(nFramebuffer) == nComplete;
     }
 
-    LogInfo("SMAA: {}x{}", nW, nH);
     return bOk;
 }
 

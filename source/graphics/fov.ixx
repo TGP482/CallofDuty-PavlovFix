@@ -313,10 +313,6 @@ static void HookCgame()
 
     pCalcFovHook = new SafetyHookInline(safetyhook::create_inline(pCalcFov, CalcFov_Hook));
     pSubmitHook = new SafetyHookMid(safetyhook::create_mid(pSubmit, SubmitWeapon_Hook));
-
-    LogInfo("Fov: {:g} gameplay, {:g} viewmodel, CG_CalcFov {} cvar {} weapon {}, hooks {} {}",
-        fFieldOfView, fViewmodelFieldOfView, static_cast<void*>(pCalcFov), static_cast<void*>(pFovCvar),
-        static_cast<void*>(pSubmit), pCalcFovHook->enabled(), pSubmitHook->enabled());
 }
 
 class FieldOfView
@@ -326,8 +322,9 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            // cg_fov is cheat protected in multiplayer.
             if (IsMultiplayer())
-                return LogInfo("Fov: multiplayer keeps the game's own, cg_fov is cheat protected there");
+                return;
 
             BindFloat(fFieldOfView, PREF_FIELDOFVIEW);
             BindFloat(fViewmodelFieldOfView, PREF_VIEWMODELFIELDOFVIEW);

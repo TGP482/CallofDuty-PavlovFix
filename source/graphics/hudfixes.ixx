@@ -399,8 +399,6 @@ static void SetScreen(float fWidth, float fHeight)
     // The 640x480 space measured in framebuffer pixels once it keeps its own aspect.
     fSpanWidth = fWidth * fWidth / (fHeight * (fVirtualWidth / fVirtualHeight));
     fEdge = (fWidth * 3.0f > fHeight * 4.0f) ? (fSpanWidth - fWidth) * 0.5f : 0.0f;
-
-    LogInfo("Hud: {:g}x{:g}, 2D span {:g}, edge {:g}", fWidth, fHeight, fSpanWidth, fEdge);
 }
 
 // Overlays cgame lays over the whole screen, the damage flash among them, are meant to reach the
@@ -1242,8 +1240,6 @@ static void InstallHooks()
         pCentredLineHook = NewMidHook(g.nCentredLine, CentredLine_Hook);
     else if (g.nCentredLine)
         LogWarn("Hud: centred message line not found");
-
-    LogInfo("Hud: hooks {} {}", SetGL2DHook.enabled(), CgameSyscallHook.enabled());
 }
 
 static bool CgameMatches(uintptr_t nBase)
@@ -1321,7 +1317,6 @@ static void HookCgame()
     {
         pObjectivesBeginHook = NewMidHook(nBase + g.nObjectivesBegin, HudBegin_Hook);
         pObjectivesEndHook = NewMidHook(nBase + g.nObjectivesEnd, HudEnd_Hook);
-        LogInfo("Hud: objectives hooks {} {}", pObjectivesBeginHook->enabled(), pObjectivesEndHook->enabled());
         HookHudConstants(nBase);
     }
 
@@ -1329,9 +1324,6 @@ static void HookCgame()
         pWeaponStripHook = NewInlineHook(nBase + g.nWeaponStrip, WeaponStrip_Hook);
     else if (g.nWeaponStrip)
         LogWarn("Hud: weapon strip not found");
-
-    LogInfo("Hud: cgame hooks {} {} {} {} at base {:#x}, console hud {}", pMenuPaintHook->enabled(),
-        pHudElementsHook->enabled(), pCrosshairBeginHook->enabled(), pCrosshairEndHook->enabled(), nBase, bConsoleHud);
 }
 
 // The ui dll is unloaded and reloaded at a new base over and over, so this hook is abandoned rather
@@ -1345,7 +1337,6 @@ static void HookUi()
         return LogWarn("Hud: ui vmMain not found");
 
     pUiMainHook = NewMidHook(reinterpret_cast<uintptr_t>(pMain), UiMain_Hook);
-    LogInfo("Hud: ui mouse hook {}", pUiMainHook->enabled());
 }
 
 class HudFixes

@@ -5,7 +5,6 @@ module;
 export module window;
 
 import common;
-import logging;
 
 // Fullscreen, the engine registers Alt+Tab as a hotkey of its own and makes its window topmost, so
 // Windows never switches away and nothing can come in front. Its WIN_DisableAltTab is made a no op
@@ -39,9 +38,6 @@ static SafetyHookMid SysCommandHook{};
 static void CreateWindow_Hook(SafetyHookContext& ctx)
 {
     ctx.eax &= ~WS_EX_TOPMOST;
-
-    LogInfo("Window: {}x{} at {},{} style {:08X} exstyle {:08X}", (int32_t)ctx.ebx, (int32_t)ctx.ebp,
-        (int32_t)ctx.esi, (int32_t)ctx.edi, ctx.edx, ctx.eax);
 }
 
 // F10 and Alt open the window menu, which stalls the game until it closes. Swallowed as the screensaver is.
@@ -62,10 +58,6 @@ static void HookEngine()
 
     if (WaitForCode(g.nSysCommand, bSysCommand))
         SysCommandHook = safetyhook::create_mid(g.nSysCommand, SysCommand_Hook);
-
-    const bool bAltTabOff = *reinterpret_cast<uint8_t*>(g.nDisableAltTab) == 0xC3;
-    LogInfo("Window: alt tab {} create hook {} menu key hook {}", bAltTabOff, CreateWindowHook.enabled(),
-        SysCommandHook.enabled());
 }
 
 class Window

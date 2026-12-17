@@ -73,8 +73,6 @@ public:
                     return LogWarn("PickupGlow: shader type parse not found");
 
                 ParseHook = safetyhook::create_mid(g.nParseShaderType, ParseShaderType_Hook);
-                LogInfo("PickupGlow: {}, objectives {}, hook {}", bPickupGlow ? "on" : "off",
-                    bObjectiveGlow ? "on" : "off", ParseHook.enabled());
             }).detach();
         };
     }

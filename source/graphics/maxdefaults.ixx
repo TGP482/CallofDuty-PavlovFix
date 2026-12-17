@@ -6,7 +6,6 @@ module;
 export module maxdefaults;
 
 import common;
-import logging;
 
 // The game picks its own settings on first boot, at most 1024x768.
 // The resolution list always sets r_mode to -1, so any other mode means nobody has picked yet.
@@ -53,8 +52,6 @@ export std::string MaxDefaults()
     // The desktop's mode. The current one is the low mode the engine's first window has just set.
     if (!EnumDisplaySettingsW(nullptr, ENUM_REGISTRY_SETTINGS, &mode))
         return {};
-
-    LogInfo("MaxDefaults: max settings at {}x{}", mode.dmPelsWidth, mode.dmPelsHeight);
 
     return std::format("{}set r_mode -1;set r_customwidth {};set r_customheight {};set r_customaspect 1;",
         szMaxSettings, mode.dmPelsWidth, mode.dmPelsHeight);

@@ -15,11 +15,9 @@ export module settingspanel;
 
 import common;
 import settings;
-import logging;
 import controller;
 import rawmouse;
 import cheats;
-import hudfixes;
 import achievements;
 
 struct GameAddresses
@@ -636,9 +634,6 @@ static void DrawDebug()
     ToggleRow("INVINCIBILITY", Invincibility());
     ToggleRow("INFINITE AMMO", InfiniteAmmo());
 
-    Section("HUD");
-    ToggleRow("WIDESCREEN HUD", WidescreenHud());
-
     Section("LEVELS");
     for (const auto& level : aLevels)
     {
@@ -657,11 +652,10 @@ static const Page aPages[] =
     { "DEBUG", {}, DrawDebug },
 };
 
-// Debug is last and single player only.
+// Debug is last and hidden.
 static int32_t PageCount()
 {
-    const auto nCount = static_cast<int32_t>(std::size(aPages));
-    return IsMultiplayer() ? nCount - 1 : nCount;
+    return static_cast<int32_t>(std::size(aPages)) - 1;
 }
 
 static void DrawTitle()
@@ -798,7 +792,6 @@ static bool EnsureBackend()
         // Held arrows step ten times a second, ImGui's twenty is too fast for settings.
         io.KeyRepeatRate = 0.1f;
         ImGui_ImplOpenGL2_Init();
-        LogInfo("SettingsPanel: ready");
     }
     else
     {

@@ -97,8 +97,6 @@ static void Install()
         Redirect(nCall, reinterpret_cast<void*>(&FrameAlloc));
     for (const auto nCall : g.aFreeCalls)
         Redirect(nCall, reinterpret_cast<void*>(&FrameFree));
-
-    LogInfo("Screenshot: {} frame buffers moved from the temp hunk to the heap", std::size(g.aAllocCalls));
 }
 
 class Screenshot

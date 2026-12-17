@@ -53,7 +53,6 @@ public:
 
                 const auto pDraw = reinterpret_cast<void*>(nDraw);
                 pDrawHook = new SafetyHookInline(safetyhook::create_inline(pDraw, DrawDamageDirection_Hook));
-                LogInfo("HitIndicator: {}, hook {}", bHitIndicator ? "shown" : "hidden", pDrawHook->enabled());
             });
         };
     }

@@ -618,11 +618,6 @@ static void Save()
         return;
 
     SaveIniValues(changes);
-
-    std::string szSaved;
-    for (const auto& [szKey, szValue] : changes)
-        szSaved += std::format(" {}={}", szKey, szValue);
-    LogInfo("SettingsMenu: saved{}", szSaved);
 }
 
 static SafetyHookInline CbufExecuteTextHook{};
@@ -655,7 +650,6 @@ static void HookEngine()
 
     LoadScriptFileHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nLoadScriptFile), LoadScriptFile_Hook);
     CbufExecuteTextHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCbufExecuteText), CbufExecuteText_Hook);
-    LogInfo("SettingsMenu: hooks {} {}", LoadScriptFileHook.enabled(), CbufExecuteTextHook.enabled());
 }
 
 class SettingsMenu

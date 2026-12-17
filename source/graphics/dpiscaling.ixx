@@ -20,7 +20,7 @@ static void SetDPIAware()
     if (const auto pSetContext = (fnSetContext)GetProcAddress(hUser32, "SetProcessDpiAwarenessContext"))
     {
         if (pSetContext((HANDLE)-4))
-            return LogInfo("DPIScaling: per monitor aware v2");
+            return;
     }
 
     // 8.1 and older, and the fallback when awareness was already claimed by a compat shim.
@@ -28,7 +28,7 @@ static void SetDPIAware()
     if (const auto pSetAware = (fnSetAware)GetProcAddress(hUser32, "SetProcessDPIAware"))
     {
         pSetAware();
-        return LogInfo("DPIScaling: system aware");
+        return;
     }
 
     LogWarn("DPIScaling: no awareness entry point in user32");

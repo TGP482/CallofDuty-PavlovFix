@@ -44,8 +44,6 @@ static void Resolve()
     glGetFloatv(nAnisotropyLimit, &fDeviceMax);
 
     fApplied = std::clamp(static_cast<float>(nAnisotropicFiltering), 1.0f, fDeviceMax);
-    LogInfo("Aniso: {}x requested, device max {}x, applying {}x", nAnisotropicFiltering,
-        static_cast<int32_t>(fDeviceMax), static_cast<int32_t>(fApplied));
 }
 
 // The engine never asks for anisotropy, so it is set alongside every min filter it does set.

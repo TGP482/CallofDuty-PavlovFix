@@ -5,7 +5,6 @@ module;
 export module hdr;
 
 import common;
-import logging;
 
 // Any CDS_FULLSCREEN mode set drops HDR. A set to the desktop mode changes nothing, so it is skipped.
 // Depth is ignored, Windows 8 and later always run the desktop at 32 bit.
@@ -35,17 +34,12 @@ static LONG WINAPI ChangeDisplaySettingsA_Hook(DEVMODEA* pMode, DWORD nFlags)
     }
     else if ((nFlags & CDS_FULLSCREEN) && MatchesDesktop(pMode))
     {
-        if (!bSkipped)
-            LogInfo("HDR: {}x{} is the desktop mode, display mode change skipped", pMode->dmPelsWidth,
-                pMode->dmPelsHeight);
         bSkipped = true;
         return DISP_CHANGE_SUCCESSFUL;
     }
     else
     {
         bSkipped = false;
-        LogInfo("HDR: display mode set to {}x{}, HDR is off until the desktop mode is back", pMode->dmPelsWidth,
-            pMode->dmPelsHeight);
     }
 
     return ChangeDisplaySettingsAHook.stdcall<LONG>(pMode, nFlags);

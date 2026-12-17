@@ -104,7 +104,6 @@ static bool Build()
 
     glGenTextures(1, &nTexture);
     nWidth = nHeight = 0;
-    LogInfo("Xbox360Gamma: ready");
     return true;
 }
 

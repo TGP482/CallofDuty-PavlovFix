@@ -388,9 +388,6 @@ static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
     bActive = true;
     Bind();
 
-    LogInfo("InternalRes: rendering {}x{} into a {}x{} window, {} samples, {} filter", nX, nY, nWidth, nHeight,
-        nSamples, nWantFilter == 0 ? "point" : "bilinear");
-
     return nResult;
 }
 

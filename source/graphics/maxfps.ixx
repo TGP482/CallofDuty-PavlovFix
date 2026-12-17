@@ -62,7 +62,6 @@ static void Resolve()
 {
     const int32_t nFps = nSetting == MAXFPS_DISPLAY ? DisplayRefreshRate() : nSetting.load();
     nPeriod = nFps > 0 ? nFreq.QuadPart / nFps : 0;
-    LogInfo("MaxFrameRate: {}", nFps > 0 ? std::to_string(nFps) : "unlocked");
 }
 
 static void WaitForDeadline()

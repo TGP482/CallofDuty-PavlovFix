@@ -5,7 +5,6 @@ module;
 export module brightness;
 
 import common;
-import logging;
 
 // r_overBrightBits 1 halves the lightmaps and puts the 2x back in the hardware gamma ramp. At gamma 1
 // Windows takes that ramp and brightens the whole desktop. Higher up it rejects it, so the world stays at
@@ -48,8 +47,6 @@ static void ClearOverbright()
 static void FinishPinning()
 {
     const bool bPinned = Matches(g.nOverbrightRead, g.bPatch, sizeof(g.bPatch));
-    LogInfo("Brightness: overbright {}", bPinned ? "cleared at load" : "waits for the engine to unpack");
-
     if (!bPinned)
         std::thread(PinOverbright).detach();
 }

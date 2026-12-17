@@ -117,8 +117,6 @@ static void HookEffects()
 
     AddRefEntityHook = safetyhook::create_inline(g.nAddRefEntity, AddRefEntity_Hook);
     BoltPoseHook = safetyhook::create_mid(g.nBoltPoseEnd, BoltPose_Hook);
-
-    LogInfo("MuzzleFlash: hooks {} {}", AddRefEntityHook.enabled(), BoltPoseHook.enabled());
 }
 
 class MuzzleFlash

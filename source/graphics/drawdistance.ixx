@@ -88,7 +88,6 @@ public:
                 uint8_t bPatch[6] = { g.nMovImm, 0, 0, 0, 0, 0x90 };
                 *reinterpret_cast<float**>(bPatch + 1) = fLodScale;
                 injector::WriteMemoryRaw(g.nLodScaleLoad, bPatch, sizeof(bPatch), true);
-                LogInfo("DrawDistance: {}x, lod scale {}", PavlovFixSettings.GetInt(PREF_DRAWDISTANCE), fLodScale[7]);
             }).detach();
         };
     }
