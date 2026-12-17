@@ -113,7 +113,7 @@ struct Range
     const char* szSuffix = "";
 };
 
-static constexpr Range FovRange{ 45, 140, 1, 1, true };
+static constexpr Range FovRange{ 1, 160, 1, 1, true };
 static constexpr Range SensitivityRange{ 1, 200, 1, 10, false };
 static constexpr Range ScaleRange{ 20, 200, 5, 1, false };
 static constexpr Range VibrationRange{ 0, 200, 10, 1, true, "%" };

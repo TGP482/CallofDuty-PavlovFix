@@ -149,8 +149,8 @@ static std::vector<Page> aPages =
         { "Objective Glow:", "Graphics", "ObjectiveGlow", PREF_OBJECTIVEGLOW, Kind::YesNo, {}, true },
     } },
     { "pavlovfix_fov", "Field of View", {
-        { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(45, 140, 1) },
-        { "Viewmodel FOV:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(45, 140, 1) },
+        { "Field of View:", "FieldOfView", "FieldOfView", PREF_FIELDOFVIEW, Kind::List, Steps(1, 160, 1) },
+        { "Viewmodel FOV:", "FieldOfView", "ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, Kind::List, Steps(1, 160, 1) },
     } },
     { "pavlovfix_controller", "Controller", {
         { "Stick Layout:", "Controller", "StickLayout", PREF_STICKLAYOUT, Kind::List, { { "Default", 0 }, { "Southpaw", 1 } } },
