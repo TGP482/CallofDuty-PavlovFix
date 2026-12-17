@@ -124,6 +124,19 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Fixes
 - Fixed the stretched HUD above 4:3. HUD elements keep their shape and stay on the screen edge they belong to.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/0527827c-edc4-43e9-be4d-ded738cf4c21"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/f667f15d-3c60-4b70-8023-9306db8908c8"></td>
+    </tr>
+    <tr>
+      <td align="center">Before</td>
+      <td align="center">After</td>
+    </tr>
+  </table>
+</div>
+
 - Fixed the stretched menus and loading screens above 4:3, they now scale at 4:3.
 - Fixed an issue where the weapon crosshair didn't scale properly with resolution.
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
