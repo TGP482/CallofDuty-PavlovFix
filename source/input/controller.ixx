@@ -930,6 +930,10 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
     const auto nReleased = static_cast<uint16_t>(nHeldGameButtons & ~nButtons);
     nHeldGameButtons = (nHeldGameButtons | nPressed) & nButtons;
 
+    // The mouse's aim toggle is cl_run 0, which turns +speed the other way round.
+    if (nPressed & (1 << BTN_LT))
+        Exec("set cl_run 1\n");
+
     for (const auto& action : aActions)
     {
         if (nPressed & (1 << action.nButton))
