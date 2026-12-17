@@ -53,13 +53,16 @@ static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static constexpr int32_t nExecInsert = 1;
 
+// Archived, so from the next launch the first window starts without overbright too.
+static constexpr auto szRestart = "set r_overBrightBits 0;vid_restart";
+
 static SafetyHookMid ComInitEndHook{};
 
 using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static void ComInitEnd_Hook(SafetyHookContext&)
 {
-    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, (MaxDefaults() + "vid_restart").c_str());
+    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, (MaxDefaults() + szRestart).c_str());
 }
 
 static void HookComInit()
