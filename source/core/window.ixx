@@ -18,18 +18,23 @@ struct GameAddresses
     uintptr_t nDisableAltTab;
     uint8_t bDisableAltTab[6];
     uintptr_t nCreateWindow;
+    uintptr_t nSysCommand;
 };
 
-static constexpr GameAddresses kBase{ 0x00453F20, { 0x51, 0xA1, 0xB4, 0x82, 0x8D, 0x00 }, 0x004FD9A1 };
-static constexpr GameAddresses kUO{ 0x00456B20, { 0x51, 0xA1, 0xA8, 0x69, 0x8F, 0x00 }, 0x0050304D };
-static constexpr GameAddresses kBaseMP{ 0x0046BFB0, { 0x51, 0xA1, 0x54, 0xE7, 0x93, 0x00 }, 0x004EEC91 };
-static constexpr GameAddresses kUOMP{ 0x0046F9A0, { 0x51, 0xA1, 0xA8, 0x5F, 0x9D, 0x00 }, 0x004F4670 };
+static constexpr GameAddresses kBase{ 0x00453F20, { 0x51, 0xA1, 0xB4, 0x82, 0x8D, 0x00 }, 0x004FD9A1, 0x004543F5 };
+static constexpr GameAddresses kUO{ 0x00456B20, { 0x51, 0xA1, 0xA8, 0x69, 0x8F, 0x00 }, 0x0050304D, 0x00457015 };
+static constexpr GameAddresses kBaseMP{ 0x0046BFB0, { 0x51, 0xA1, 0x54, 0xE7, 0x93, 0x00 }, 0x004EEC91, 0x0046C485 };
+static constexpr GameAddresses kUOMP{ 0x0046F9A0, { 0x51, 0xA1, 0xA8, 0x5F, 0x9D, 0x00 }, 0x004F4670, 0x0046FE95 };
 
 static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
 static constexpr uint8_t bCreateWindow[] = { 0x6A, 0x00, 0x51, 0x6A, 0x00, 0x6A, 0x00, 0x55, 0x53, 0x57, 0x56, 0x52 };
 
+// The window procedure's WM_SYSCOMMAND: cmp ebx, SC_SCREENSAVE, the one command it swallows.
+static constexpr uint8_t bSysCommand[] = { 0x81, 0xFB, 0x40, 0xF1, 0x00, 0x00, 0x0F, 0x85 };
+
 static SafetyHookMid CreateWindowHook{};
+static SafetyHookMid SysCommandHook{};
 
 static void CreateWindow_Hook(SafetyHookContext& ctx)
 {
@@ -37,6 +42,14 @@ static void CreateWindow_Hook(SafetyHookContext& ctx)
 
     LogInfo("Window: {}x{} at {},{} style {:08X} exstyle {:08X}", (int32_t)ctx.ebx, (int32_t)ctx.ebp,
         (int32_t)ctx.esi, (int32_t)ctx.edi, ctx.edx, ctx.eax);
+}
+
+// F10 and Alt open the window menu, which stalls the game until it closes. Swallowed as the screensaver is.
+static void SysCommand_Hook(SafetyHookContext& ctx)
+{
+    // Windows uses the low four bits itself.
+    if ((ctx.ebx & 0xFFF0) == SC_KEYMENU)
+        ctx.ebx = SC_SCREENSAVE;
 }
 
 static void HookEngine()
@@ -47,8 +60,12 @@ static void HookEngine()
     if (WaitForCode(g.nCreateWindow, bCreateWindow))
         CreateWindowHook = safetyhook::create_mid(g.nCreateWindow, CreateWindow_Hook);
 
+    if (WaitForCode(g.nSysCommand, bSysCommand))
+        SysCommandHook = safetyhook::create_mid(g.nSysCommand, SysCommand_Hook);
+
     const bool bAltTabOff = *reinterpret_cast<uint8_t*>(g.nDisableAltTab) == 0xC3;
-    LogInfo("Window: alt tab {} create hook {}", bAltTabOff, CreateWindowHook.enabled());
+    LogInfo("Window: alt tab {} create hook {} menu key hook {}", bAltTabOff, CreateWindowHook.enabled(),
+        SysCommandHook.enabled());
 }
 
 class Window

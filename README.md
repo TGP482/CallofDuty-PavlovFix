@@ -19,7 +19,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Scaling Filter** - Sets the internal resolution scaling filter.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **FPS Counter** - Shows a frame rate counter in the top left corner.
-- **HUD Scale** - PC, or Console for the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
+- **HUD Scale** - Switch between the PC HUD and the console one, which has a larger compass, stance icon and hint text, further in from the screen edges.
 <div align="center">
   <table>
     <tr>
@@ -33,7 +33,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   </table>
 </div>
 
-- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
+- **Hit Indicator** - Shows the red marker pointing at whoever hit you.
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
@@ -81,9 +81,9 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   </table>
 </div>
 
-- **Draw Distance** - Increases how far characters, trees, foliage and props keep their full detail and stay drawn, from the default up to 2x, 4x, 6x or 8x.
-- **Pickup Glow** - Shows or hides the pulsing glow on health kits, grenade crates and other pickups.
-- **Objective Glow** - Shows or hides the pulsing gold glow on objective items such as explosives, documents and radios.
+- **Draw Distance** - Keeps characters, trees, foliage and props drawn at full detail from further away, by up to 8x.
+- **Pickup Glow** - Shows the pulsing glow on health kits, grenade crates and other pickups.
+- **Objective Glow** - Shows the pulsing gold glow on objectives such as explosives, documents and radios.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
