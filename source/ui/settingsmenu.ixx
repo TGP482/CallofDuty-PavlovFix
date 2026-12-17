@@ -9,6 +9,8 @@ export module settingsmenu;
 import common;
 import settings;
 import logging;
+import achievementlist;
+import achievements;
 
 // Every menu file reaches the engine's precompiler through LoadScriptFile. Ours is served from
 // memory, the stock ones are edited on the way through.
@@ -169,6 +171,8 @@ static constexpr auto szCloseStock = "close options_look; close options_move; cl
     "close options_graphics; close options_sound; close options_performance; close options_view; close options_defaults; "
     "close options_driverinfo; close options_credits; close options_multi; close options_graphics_defaults; close options_control_defaults; ";
 
+static constexpr auto szAchievementsMenu = "pavlovfix_achievements";
+
 static std::string Number(float f) { return std::format("{}", f); }
 static std::string Cvar(const Row& r) { return std::string("pf_") + r.szKey; }
 
@@ -177,6 +181,8 @@ static std::string CloseOurs()
     std::string s;
     for (const auto& p : aPages)
         s += std::format("close {}; ", p.szMenu);
+    if (HasAchievements())
+        s += std::format("close {}; ", szAchievementsMenu);
     return s;
 }
 
@@ -253,28 +259,75 @@ static std::string RowItem(const Row& r, int32_t nY)
 }
 
 // Laid out like the stock options pages.
-static std::string PageMenu(const Page& p)
+static std::string MenuStart(const char* szMenu, const char* szTitle, const char* szOnOpen, const char* szOnClose)
 {
-    auto s = std::format(R"(menuDef {{ name {} fullScreen 0 rect OPTIONS_WINDOW_POS OPTIONS_WINDOW_SIZE focusColor UI_FOCUS_COLOR soundloop ""
-onOpen {{ hide pf_apply; exec "pavlovfix_load" }}
-onClose {{ exec "pavlovfix_save" }}
+    return std::format(R"(menuDef {{ name {} fullScreen 0 rect OPTIONS_WINDOW_POS OPTIONS_WINDOW_SIZE focusColor UI_FOCUS_COLOR soundloop ""
+onOpen {{ {} }}
+onClose {{ {} }}
 onESC {{ open main; close options_menu; }}
 itemDef {{ name pf_window rect 0 0 OPTIONS_WINDOW_SIZE style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5 forecolor 1 1 1 1 backcolor OPTIONS_WINDOW_BACKCOLOR visible 1 decoration }}
 itemDef {{ name pf_header rect 80 2 190 32 style WINDOW_STYLE_FILLED border 0 backcolor OPTIONS_CONTROL_BACKCOLOR visible 1 decoration }}
 itemDef {{ name pf_title text "Options - Pavlov Fix" type ITEM_TYPE_BUTTON textscale .23 style 0 rect 112.5 5 120 10 textalign 1 textalignx 60 textaligny 10 forecolor .75 .75 .75 1 visible 1 decoration }}
 itemDef {{ name pf_page text "{}" type ITEM_TYPE_BUTTON textscale .23 style 0 rect 112.5 20 120 10 textalign 1 textalignx 60 textaligny 10 forecolor 1 1 1 .9 visible 1 decoration }}
-)", p.szMenu, p.szTitle);
+)", szMenu, szOnOpen, szOnClose, szTitle);
+}
+
+// Hidden until its group is shown.
+static std::string ButtonItem(const char* szName, const char* szGroup, const char* szText, float fX, int32_t nWidth, const char* szAction)
+{
+    return std::format(R"(itemDef {{ name {0} group {1} text "{2}" type ITEM_TYPE_BUTTON textscale .25 style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect {3} 295 {4} 20 textalign 1 textalignx {5} textaligny 14 forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 0 border UI_BUTTON_BORDER bordercolor UI_BUTTON_BORDER_COLOR
+action {{ play "mouse_click"; {6} }}
+mouseEnter {{ setitemcolor {0} backcolor UI_BUTTON_BACK_COLOR_HOVER play "mouse_over" }}
+mouseExit {{ setitemcolor {0} backcolor UI_BUTTON_BACK_COLOR }} }}
+)", szName, szGroup, szText, fX, nWidth, nWidth / 2, szAction);
+}
+
+static std::string PageMenu(const Page& p)
+{
+    auto s = MenuStart(p.szMenu, p.szTitle, "hide pf_apply; exec \"pavlovfix_load\"", "exec \"pavlovfix_save\"");
 
     for (size_t i = 0; i < p.aRows.size(); ++i)
         s += RowItem(p.aRows[i], 40 + static_cast<int32_t>(i) * 15);
 
-    s += R"(itemDef { name pf_apply text "@MENU_APPLY" type ITEM_TYPE_BUTTON textscale .25 style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect 112.5 295 100 20 textalign 1 textalignx 50 textaligny 14 forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 0 border UI_BUTTON_BORDER bordercolor UI_BUTTON_BORDER_COLOR
-action { play "mouse_click"; exec "pavlovfix_save"; exec "vid_restart" }
-mouseEnter { setitemcolor pf_apply backcolor UI_BUTTON_BACK_COLOR_HOVER play "mouse_over" }
-mouseExit { setitemcolor pf_apply backcolor UI_BUTTON_BACK_COLOR } }
+    return s + ButtonItem("pf_apply", "pf_apply", "@MENU_APPLY", 112.5f, 100, "exec \"pavlovfix_save\"; exec \"vid_restart\"") + "}\n";
 }
-)";
-    return s;
+
+static std::string TextItem(const std::string& szContent, int32_t nX, int32_t nY)
+{
+    return std::format("itemDef {{ name pf_text type ITEM_TYPE_TEXT {} rect 5 {} 335 13 textalign ITEM_ALIGN_LEFT textalignx {} "
+        "textaligny OPTIONS_CONTROL_YALIGN textscale OPTIONS_CONTROL_TXTSCALE forecolor OPTIONS_CONTROL_FORECOLOR visible 1 decoration }}\n",
+        szContent, nY, nX);
+}
+
+// The states, the count and the description under the list are cvars.
+static std::string AchievementsMenu()
+{
+    static constexpr int32_t nValueX = 173;
+    const auto& text = AchievementPageText();
+    auto s = MenuStart(szAchievementsMenu, text.szTitle,
+        "hide pf_confirm; show pf_reset; exec \"pavlovfix_achievements\"", "");
+    s += TextItem("cvar \"pf_achievements\"", nValueX, 40);
+
+    int32_t nY = 55;
+    const auto aAchievements = Achievements();
+    for (size_t i = 0; i < aAchievements.size(); ++i)
+    {
+        const auto& [szName, szDescription] = TextOf(aAchievements[i]);
+        const auto szDescribe = std::format("setcvar pf_achievement_text \"{}\";", szDescription);
+        // The mouse runs mouseEnter, the arrow keys onFocus.
+        s += std::format("itemDef {{ name pf_row type ITEM_TYPE_BUTTON text \"{}\" rect 5 {} OPTIONS_CONTROL_SIZE {}"
+            "mouseEnter {{ play \"mouse_over\"; {} }} onFocus {{ {} }} }}\n", szName, nY, szRowStyle, szDescribe, szDescribe);
+        s += TextItem(std::format("cvar \"pf_achievement_{}\"", i), nValueX, nY);
+        nY += 15;
+    }
+
+    s += TextItem("autowrapped cvar \"pf_achievement_text\"", 8, nY + 4);
+    s += ButtonItem("pf_reset", "pf_reset", text.szReset, 92.5f, 140, "hide pf_reset; show pf_confirm; setfocus pf_no;");
+    s += std::format("itemDef {{ name pf_ask group pf_confirm type ITEM_TYPE_BUTTON text \"{}\" textscale .23 style 0 rect 112.5 275 120 10 "
+        "textalign 1 textalignx 60 textaligny 10 forecolor 1 1 1 .9 visible 0 decoration }}\n", text.szAskReset);
+    s += ButtonItem("pf_yes", "pf_confirm", "@MENU_YES", 52.5f, 100, "hide pf_confirm; show pf_reset; exec \"pavlovfix_reset\"; setfocus pf_reset;");
+    s += ButtonItem("pf_no", "pf_confirm", "@MENU_NO", 172.5f, 100, "hide pf_confirm; show pf_reset; setfocus pf_reset;");
+    return s + "}\n";
 }
 
 static std::string BuildMenu()
@@ -298,7 +351,17 @@ static std::string BuildMenu()
         }
         s += PageMenu(p);
     }
+    if (HasAchievements())
+        s += AchievementsMenu();
     return s + "}\n";
+}
+
+static std::string LinkItem(const char* szTitle, const char* szMenu, int32_t nY)
+{
+    return std::format("itemDef {{ name resume text \"{}\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 rect 400 {} 130 13 "
+        "textalign 0 textscale .3 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL "
+        "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {}{}open {}; }} }}\n",
+        szTitle, nY, szCloseStock, CloseOurs(), szMenu);
 }
 
 // The section and its links, styled like the stock System block above them.
@@ -310,12 +373,11 @@ static std::string SectionItems(int32_t nShift)
     int32_t nY = menus.nSectionY + 15 + nShift;
     for (const auto& p : aPages)
     {
-        s += std::format("itemDef {{ name resume text \"{}\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 rect 400 {} 130 13 "
-            "textalign 0 textscale .3 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL "
-            "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {}{}open {}; }} }}\n",
-            p.szTitle, nY, szCloseStock, CloseOurs(), p.szMenu);
+        s += LinkItem(p.szTitle, p.szMenu, nY);
         nY += menus.nRowStep;
     }
+    if (HasAchievements())
+        s += LinkItem(AchievementPageText().szTitle, szAchievementsMenu, nY);
     return s;
 }
 
@@ -345,9 +407,10 @@ static void PatchOptions(std::string& s)
     const int32_t nShift = s.find("@UF_MENU_UNITED_FRONTS") != std::string::npos ? 30 : 0;
 
     // Back makes room for the section, and in single player the developer only driver info too.
-    ReplaceFirst(s, "rect 385 380", std::format("rect 385 {}", menus.nBackY + nShift), nItem);
+    const auto nBackShift = nShift + (HasAchievements() ? menus.nRowStep : 0);
+    ReplaceFirst(s, "rect 385 380", std::format("rect 385 {}", menus.nBackY + nBackShift), nItem);
     if (!IsMultiplayer())
-        ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nShift));
+        ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nBackShift));
     s.insert(nItem, SectionItems(nShift));
 }
 
@@ -511,6 +574,19 @@ static void Load()
     }
 }
 
+static void ShowAchievements()
+{
+    const auto& text = AchievementPageText();
+    const auto aAchievements = Achievements();
+    for (size_t i = 0; i < aAchievements.size(); ++i)
+        CvarSet(std::format("pf_achievement_{}", i), aAchievements[i].bUnlocked ? text.szUnlocked : text.szLocked);
+
+    const size_t nUnlocked = std::ranges::count_if(aAchievements, &Achievement::bUnlocked);
+    const auto nPercent = nUnlocked * 100 / aAchievements.size();
+    CvarSet("pf_achievement_text", "");
+    CvarSet("pf_achievements", std::format("{} / {} ({}%)", nUnlocked, aAchievements.size(), nPercent));
+}
+
 static void Save()
 {
     std::map<std::string, std::string> changes;
@@ -559,6 +635,15 @@ static void __cdecl CbufExecuteText_Hook(int32_t nWhen, const char* szText)
     if (szText && !strncmp(szText, "pavlovfix_load", 14))
         return Load();
 
+    if (szText && !strncmp(szText, "pavlovfix_achievements", 22))
+        return ShowAchievements();
+
+    if (szText && !strncmp(szText, "pavlovfix_reset", 15))
+    {
+        ResetAchievements();
+        return ShowAchievements();
+    }
+
     CbufExecuteTextHook.ccall<void>(nWhen, szText);
 }
 
@@ -580,6 +665,10 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            if (HasAchievements())
+                aPages.back().aRows.push_back({ "Achievement Notification:", "General", "AchievementNotification",
+                    PREF_ACHIEVEMENTNOTIFICATION, Kind::YesNo });
+
             std::thread(HookEngine).detach();
             CallbackHandler::RegisterCallback(UiDll(), HookUi);
         };

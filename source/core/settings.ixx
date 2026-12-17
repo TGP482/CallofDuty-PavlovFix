@@ -15,6 +15,7 @@ export enum Pref
     PREF_SKIPINTRO,
     PREF_PAUSEONFOCUSLOSS,
     PREF_LARGEADDRESSAWARE,
+    PREF_ACHIEVEMENTNOTIFICATION,
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
     PREF_SMAA,
@@ -67,6 +68,8 @@ public:
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_PAUSEONFOCUSLOSS] = std::clamp(ini.ReadInteger("General", "PauseOnFocusLoss", 1), 0, 1);
         mPrefs[PREF_LARGEADDRESSAWARE] = std::clamp(ini.ReadInteger("General", "LargeAddressAware", 1), 0, 1);
+        mPrefs[PREF_ACHIEVEMENTNOTIFICATION] =
+            std::clamp(ini.ReadInteger("General", "AchievementNotification", 1), 0, 1);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(ini.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
         mPrefs[PREF_MSAA] = std::clamp(ini.ReadInteger("Graphics", "MSAA", 4), 0, 8);
         mPrefs[PREF_SMAA] = std::clamp(ini.ReadInteger("Graphics", "SMAA", 0), 0, 1);

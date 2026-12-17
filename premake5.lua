@@ -138,6 +138,11 @@ workspace "CODPavlovFix"
       undefines { "UNICODE", "_UNICODE" }
    filter {}
 
+   -- Text with accents: UTF-8 here, the game's fonts are Windows-1252.
+   filter "files:source/gameplay/achievementlist.ixx"
+      buildoptions { "/source-charset:utf-8", "/execution-charset:.1252" }
+   filter {}
+
    links { "setupapi", "winmm", "imm32", "version" } -- SDL3
 
    characterset ("Unicode")

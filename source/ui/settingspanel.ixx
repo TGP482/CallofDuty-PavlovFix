@@ -19,6 +19,7 @@ import logging;
 import controller;
 import rawmouse;
 import cheats;
+import achievements;
 
 struct GameAddresses
 {
@@ -143,6 +144,7 @@ struct Row
     bool bRestart = false;
 };
 
+// The last one is for the achievements, see SettingsRows.
 static const Row aSettingsRows[] =
 {
     { .eKind = Kind::Heading, .szLabel = "DISPLAY" },
@@ -189,7 +191,15 @@ static const Row aSettingsRows[] =
       .ePref = PREF_SKIPINTRO, .fDefault = 1, .aChoices = aOnOff },
     { .eKind = Kind::Choices, .szLabel = "PAUSE ON FOCUS LOSS", .ini = { "General", "PauseOnFocusLoss" },
       .ePref = PREF_PAUSEONFOCUSLOSS, .fDefault = 1, .aChoices = aOnOff },
+    { .eKind = Kind::Choices, .szLabel = "ACHIEVEMENT NOTIFICATION", .ini = { "General", "AchievementNotification" },
+      .ePref = PREF_ACHIEVEMENTNOTIFICATION, .fDefault = 1, .aChoices = aOnOff },
 };
+
+static std::span<const Row> SettingsRows()
+{
+    const std::span<const Row> aRows = aSettingsRows;
+    return HasAchievements() ? aRows : aRows.first(aRows.size() - 1);
+}
 
 static const Row aControllerRows[] =
 {
@@ -630,7 +640,7 @@ static void DrawDebug()
 
 static const Page aPages[] =
 {
-    { "PAVLOV FIX SETTINGS", aSettingsRows },
+    { "PAVLOV FIX SETTINGS", SettingsRows() },
     { "CONTROLLER", aControllerRows },
     { "DEBUG", {}, DrawDebug },
 };
