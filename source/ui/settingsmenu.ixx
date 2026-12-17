@@ -125,22 +125,22 @@ static Choices Steps(int32_t nFirst, int32_t nLast, int32_t nStep, const char* s
 static std::vector<Page> aPages =
 {
     { "pavlovfix_display", "Display", {
+        { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
+        { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
         { "Max Frame Rate:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
             { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "90Hz", 90 },
               { "100Hz", 100 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 }, { "360Hz", 360 } } },
         { "FPS Counter:", "Display", "FPSCounter", PREF_FPSCOUNTER, Kind::YesNo },
-        { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
-        { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
         { "Console HUD:", "Display", "ConsoleHud", PREF_CONSOLEHUD, Kind::YesNo },
         { "Hit Indicator:", "Display", "HitIndicator", PREF_HITINDICATOR, Kind::YesNo },
     } },
     { "pavlovfix_graphics", "Graphics", {
         { "Anti Aliasing:", "Graphics", "MSAA", PREF_MSAA, Kind::List, { { "Off", 0 }, { "2x MSAA", 2 }, { "4x MSAA", 4 }, { "8x MSAA", 8 } }, true },
+        { "SMAA:", "Graphics", "SMAA", PREF_SMAA, Kind::YesNo },
         { "Anisotropic Filtering:", "Graphics", "AnisotropicFiltering", PREF_ANISOTROPICFILTERING, Kind::List,
             { { "Game default", 0 }, { "2x", 2 }, { "4x", 4 }, { "8x", 8 }, { "16x", 16 } }, true },
         { "Xbox 360 Gamma:", "Graphics", "Xbox360Gamma", PREF_XBOX360GAMMA, Kind::YesNo },
         { "Ambient Occlusion:", "Graphics", "SSAO", PREF_SSAO, Kind::YesNo },
-        { "SMAA:", "Graphics", "SMAA", PREF_SMAA, Kind::YesNo },
         { "Shadows:", "Graphics", "Shadows", PREF_SHADOWS, Kind::YesNo },
         { "Draw Distance:", "Graphics", "DrawDistance", PREF_DRAWDISTANCE, Kind::List, { { "Default", 1 }, { "2x", 2 }, { "4x", 4 }, { "6x", 6 }, { "8x", 8 } } },
         { "Pickup Glow:", "Graphics", "PickupGlow", PREF_PICKUPGLOW, Kind::YesNo, {}, true },

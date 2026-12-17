@@ -37,6 +37,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Graphics
 - **MSAA** - Added 2x to 8x multisample anti aliasing.
+- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
 <div align="center">
@@ -65,8 +66,6 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
     </tr>
   </table>
 </div>
-
-- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
 
 - **Shadows** - Added soft sun shadows cast by characters, vehicles and props onto the world, similar to Call of Duty 2.
 <div align="center">
