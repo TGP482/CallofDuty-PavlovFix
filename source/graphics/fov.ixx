@@ -108,6 +108,10 @@ static bool bWantGunFov = false;
 // How far sights, scopes and binoculars zoom the view in: 1 at the hip, smaller the closer.
 static float fViewZoom = 1.0f;
 
+// What the look speed divides the view's fov by, in place of cg_fov. Widened by as much as the view, so a wide
+// screen turns at the 16:9 speed.
+static float fLookDivisor = 80.0f;
+
 export float ViewZoom()
 {
     return fViewZoom;
@@ -168,10 +172,14 @@ static float __cdecl CalcFov_Hook()
         *pFovCvar = bWantGunFov ? fViewmodelFieldOfView : fFieldOfView;
 
     const auto fFov = pCalcFovHook->ccall<float>();
+    const auto fWide = Widen(fFov);
     if (!bWantGunFov)
+    {
         fViewZoom = std::tan(fFov * fHalfDegToRad) / std::tan(fFieldOfView * fHalfDegToRad);
+        fLookDivisor = fFieldOfView * fWide / fFov;
+    }
 
-    return Widen(fFov);
+    return fWide;
 }
 
 // CG_CalcFov also lerps toward the weapon's ironsight fov, so running it a second time off the
@@ -252,6 +260,19 @@ static uint8_t* FindInModule(HMODULE hModule, const cgame::Pattern& pattern)
     return FindInModule(hModule, pattern.pBytes, pattern.szMask, pattern.nLength);
 }
 
+// The one fdiv by cg_fov, just after the CG_CalcFov call.
+static void PatchLookSpeed(HMODULE hCgame)
+{
+    uint8_t bDivide[] = { 0xD8, 0x35, 0, 0, 0, 0 };
+    std::memcpy(bDivide + 2, &pFovCvar, sizeof(pFovCvar));
+
+    auto* pDivide = FindInModule(hCgame, bDivide, "xxxxxx", sizeof(bDivide));
+    if (!pDivide)
+        return LogWarn("Fov: look speed not found, it rises past 16:9");
+
+    injector::WriteMemory(pDivide + 2, &fLookDivisor, true);
+}
+
 static void HookCgame()
 {
     const auto hCgame = GetModuleHandleW(CgameDll());
@@ -270,6 +291,7 @@ static void HookCgame()
     // The cvar address is the operand of the fld after push ecx.
     pFovCvar = *reinterpret_cast<float**>(pCalcFov + 3);
     CalcFov = reinterpret_cast<float(__cdecl*)()>(pCalcFov);
+    PatchLookSpeed(hCgame);
 
     pCalcFovHook = new SafetyHookInline(safetyhook::create_inline(pCalcFov, CalcFov_Hook));
     pSubmitHook = new SafetyHookMid(safetyhook::create_mid(pSubmit, SubmitWeapon_Hook));
