@@ -103,6 +103,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
+- **Mouse 4 and Mouse 5** - The side mouse buttons can be bound in the controls menu.
 - **Menu Option Cycling** - Menu options now cycle both ways with the left and right arrow keys or the D-pad, instead of forward only with a click.
 
 ### Controller
