@@ -19,7 +19,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Scaling Filter** - Sets the internal resolution scaling filter.
 - **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **FPS Counter** - Shows a frame rate counter in the top left corner.
-- **Console HUD** - Uses the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
+- **HUD Scale** - PC, or Console for the console HUD layout, with a larger compass, stance icon and hint text placed further in from the screen edges.
 <div align="center">
   <table>
     <tr>

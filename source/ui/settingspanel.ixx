@@ -85,6 +85,7 @@ struct Choice
 };
 
 static constexpr Choice aOnOff[] = { { "OFF", 0 }, { "ON", 1 } };
+static constexpr Choice aHudScales[] = { { "PC", 0 }, { "CONSOLE", 1 } };
 static constexpr Choice aScalingFilters[] = { { "POINT", 0 }, { "BILINEAR", 1 } };
 static constexpr Choice aAmbientOcclusion[] = { { "OFF", 0 }, { "SSAO", 1 } };
 static constexpr Choice aAntiAliasing[] = { { "OFF", 0 }, { "2X MSAA", 2 }, { "4X MSAA", 4 }, { "8X MSAA", 8 } };
@@ -152,8 +153,8 @@ static const Row aSettingsRows[] =
       .ePref = PREF_MAXFRAMERATE, .fDefault = 1, .aChoices = aMaxFrameRates },
     { .eKind = Kind::Choices, .szLabel = "FPS COUNTER", .ini = { "Display", "FPSCounter" },
       .ePref = PREF_FPSCOUNTER, .fDefault = 0, .aChoices = aOnOff },
-    { .eKind = Kind::Choices, .szLabel = "CONSOLE HUD", .ini = { "Display", "ConsoleHud" },
-      .ePref = PREF_CONSOLEHUD, .fDefault = 0, .aChoices = aOnOff },
+    { .eKind = Kind::Choices, .szLabel = "HUD SCALE", .ini = { "Display", "HudScale" },
+      .ePref = PREF_HUDSCALE, .fDefault = 0, .aChoices = aHudScales },
     { .eKind = Kind::Choices, .szLabel = "HIT INDICATOR", .ini = { "Display", "HitIndicator" },
       .ePref = PREF_HITINDICATOR, .fDefault = 1, .aChoices = aOnOff },
 

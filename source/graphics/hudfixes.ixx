@@ -1357,7 +1357,7 @@ public:
         {
             // The 360 layout is the single player hud's.
             if (!IsMultiplayer())
-                BindBool(bConsoleHud, PREF_CONSOLEHUD);
+                BindBool(bConsoleHud, PREF_HUDSCALE);
 
             std::thread(InstallHooks).detach();
 

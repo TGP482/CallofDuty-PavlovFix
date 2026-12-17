@@ -131,7 +131,7 @@ static std::vector<Page> aPages =
             { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "90Hz", 90 },
               { "100Hz", 100 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 }, { "360Hz", 360 } } },
         { "FPS Counter:", "Display", "FPSCounter", PREF_FPSCOUNTER, Kind::YesNo },
-        { "Console HUD:", "Display", "ConsoleHud", PREF_CONSOLEHUD, Kind::YesNo },
+        { "HUD Scale:", "Display", "HudScale", PREF_HUDSCALE, Kind::List, { { "PC", 0 }, { "Console", 1 } } },
         { "Hit Indicator:", "Display", "HitIndicator", PREF_HITINDICATOR, Kind::YesNo },
     } },
     { "pavlovfix_graphics", "Graphics", {

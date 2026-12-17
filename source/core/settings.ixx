@@ -28,7 +28,7 @@ export enum Pref
     PREF_INTERNALRESOLUTIONX,
     PREF_INTERNALRESOLUTIONY,
     PREF_SCALINGFILTER,
-    PREF_CONSOLEHUD,
+    PREF_HUDSCALE,
     PREF_HITINDICATOR,
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
@@ -79,7 +79,7 @@ public:
         mPrefs[PREF_INTERNALRESOLUTIONX] = std::clamp(ini.ReadInteger("Display", "InternalResolutionX", 0), 0, 8192);
         mPrefs[PREF_INTERNALRESOLUTIONY] = std::clamp(ini.ReadInteger("Display", "InternalResolutionY", 0), 0, 8192);
         mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
-        mPrefs[PREF_CONSOLEHUD] = std::clamp(ini.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
+        mPrefs[PREF_HUDSCALE] = std::clamp(ini.ReadInteger("Display", "HudScale", 0), 0, 1);
         mPrefs[PREF_HITINDICATOR] = std::clamp(ini.ReadInteger("Display", "HitIndicator", 1), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] =
