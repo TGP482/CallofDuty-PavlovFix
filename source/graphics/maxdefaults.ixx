@@ -50,7 +50,8 @@ export std::string MaxDefaults()
 
     DEVMODEW mode{};
     mode.dmSize = sizeof(mode);
-    if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode))
+    // The desktop's mode. The current one is the low mode the engine's first window has just set.
+    if (!EnumDisplaySettingsW(nullptr, ENUM_REGISTRY_SETTINGS, &mode))
         return {};
 
     LogInfo("MaxDefaults: max settings at {}x{}", mode.dmPelsWidth, mode.dmPelsHeight);

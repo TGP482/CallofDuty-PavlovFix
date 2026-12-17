@@ -42,7 +42,11 @@ static LONG WINAPI ChangeDisplaySettingsA_Hook(DEVMODEA* pMode, DWORD nFlags)
         return DISP_CHANGE_SUCCESSFUL;
     }
     else
+    {
         bSkipped = false;
+        LogInfo("HDR: display mode set to {}x{}, HDR is off until the desktop mode is back", pMode->dmPelsWidth,
+            pMode->dmPelsHeight);
+    }
 
     return ChangeDisplaySettingsAHook.stdcall<LONG>(pMode, nFlags);
 }
