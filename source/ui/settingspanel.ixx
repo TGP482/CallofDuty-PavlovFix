@@ -19,6 +19,7 @@ import logging;
 import controller;
 import rawmouse;
 import cheats;
+import hudfixes;
 import achievements;
 
 struct GameAddresses
@@ -36,19 +37,19 @@ static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 static constexpr int32_t nExecAppend = 2;
 static constexpr int nToggleKey = VK_F10;
 
-// Call of Duty's khaki on charcoal.
-static constexpr ImVec4 PanelBg{ 0.05f, 0.05f, 0.045f, 0.94f };
-static constexpr ImVec4 Border{ 0.70f, 0.64f, 0.46f, 0.85f };
-static constexpr ImVec4 Text{ 0.91f, 0.89f, 0.84f, 1.0f };
-static constexpr ImVec4 Highlight{ 0.29f, 0.26f, 0.17f, 1.0f };
-static constexpr ImVec4 Heading{ 0.78f, 0.70f, 0.48f, 1.0f };
-static constexpr ImVec4 Dim{ 0.60f, 0.58f, 0.52f, 1.0f };
-static constexpr ImVec4 Tab{ 0.12f, 0.11f, 0.09f, 1.0f };
-static constexpr ImVec4 TabHovered{ 0.20f, 0.18f, 0.13f, 1.0f };
-static constexpr ImVec4 ButtonFill{ 0.17f, 0.15f, 0.11f, 1.0f };
-// Lighter than the highlight, so it shows on a selected row.
-static constexpr ImVec4 ButtonHovered{ 0.40f, 0.36f, 0.24f, 1.0f };
-static constexpr ImVec4 Line{ 0.78f, 0.70f, 0.48f, 0.35f };
+// Call of Duty 3's menu: cream text and gold lines, dark text on gold for what is selected.
+static constexpr ImVec4 PanelBg{ 0.047f, 0.039f, 0.031f, 0.94f };
+static constexpr ImVec4 Border{ 0.682f, 0.557f, 0.365f, 0.80f };
+static constexpr ImVec4 Text{ 0.667f, 0.616f, 0.529f, 1.0f };
+static constexpr ImVec4 LitText{ 0.047f, 0.039f, 0.031f, 1.0f };
+static constexpr ImVec4 Highlight{ 0.682f, 0.557f, 0.365f, 1.0f };
+static constexpr ImVec4 Heading{ 0.682f, 0.557f, 0.365f, 1.0f };
+static constexpr ImVec4 Dim{ 0.502f, 0.455f, 0.388f, 1.0f };
+static constexpr ImVec4 Tab{ 0.282f, 0.227f, 0.082f, 1.0f };
+static constexpr ImVec4 TabHovered{ 0.482f, 0.392f, 0.224f, 1.0f };
+static constexpr ImVec4 ButtonFill{ 0.282f, 0.227f, 0.082f, 1.0f };
+static constexpr ImVec4 ButtonHovered{ 0.482f, 0.392f, 0.224f, 1.0f };
+static constexpr ImVec4 Line{ 0.682f, 0.557f, 0.365f, 0.35f };
 
 static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
 {
@@ -57,7 +58,7 @@ static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
     { ImGuiCol_Button, ButtonFill }, { ImGuiCol_ButtonHovered, ButtonHovered }, { ImGuiCol_ButtonActive, ButtonHovered },
     { ImGuiCol_FrameBg, Tab }, { ImGuiCol_FrameBgHovered, TabHovered }, { ImGuiCol_FrameBgActive, Highlight },
     { ImGuiCol_ScrollbarGrab, Highlight }, { ImGuiCol_ScrollbarGrabHovered, ButtonHovered },
-    { ImGuiCol_ScrollbarGrabActive, Heading }, { ImGuiCol_Separator, Line }, { ImGuiCol_NavHighlight, Heading },
+    { ImGuiCol_ScrollbarGrabActive, Heading }, { ImGuiCol_Separator, Line }, { ImGuiCol_NavHighlight, Text },
 };
 
 // Keyboard keys the panel reads, polled rather than taken from window messages: the game owns those.
@@ -516,6 +517,12 @@ static RowBox MeasureRow()
     return box;
 }
 
+// For the row just submitted, which is gold while focused or under the mouse.
+static const ImVec4& RowTextColor()
+{
+    return ImGui::IsItemFocused() || ImGui::IsItemHovered() ? LitText : Text;
+}
+
 static int32_t ArrowsWhenFocused()
 {
     if (!ImGui::IsItemFocused())
@@ -539,11 +546,12 @@ static int32_t OptionRow(const char* szLabel, const char* szValue)
     ImGui::PushID(szLabel);
 
     ImGui::Selectable("##row", false, ImGuiSelectableFlags_AllowOverlap, ImVec2(box.fRowW, box.fRowH));
+    const auto& textColor = RowTextColor();
     auto nStep = ArrowsWhenFocused();
 
     ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szLabel);
+    ImGui::TextColored(textColor, "%s", szLabel);
 
     // Held arrows keep stepping.
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav | ImGuiItemFlags_ButtonRepeat, true);
@@ -556,7 +564,7 @@ static int32_t OptionRow(const char* szLabel, const char* szValue)
     const auto fPad = (box.fValueW - ImGui::CalcTextSize(szValue).x) * 0.5f;
     ImGui::SetCursorPos(ImVec2(fValueX + (std::max)(fPad, 0.0f), box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szValue);
+    ImGui::TextColored(textColor, "%s", szValue);
 
     ImGui::SetCursorPos(ImVec2(fValueX + box.fValueW + style.ItemSpacing.x, box.fRowY));
     if (ImGui::ArrowButton("##inc", ImGuiDir_Right))
@@ -592,12 +600,13 @@ static bool ActionRow(const char* szLabel)
     ImGui::PushID(szLabel);
 
     const auto bPressed = ImGui::Selectable("##row", false, 0, ImVec2(box.fRowW, box.fRowH));
+    const auto& textColor = RowTextColor();
     // Only for the focus highlight.
     ArrowsWhenFocused();
 
     ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szLabel);
+    ImGui::TextColored(textColor, "%s", szLabel);
 
     ImGui::PopID();
     ImGui::SetCursorPos(ImVec2(box.fRowX, box.fRowY));
@@ -626,6 +635,9 @@ static void DrawDebug()
     Section("PLAYER");
     ToggleRow("INVINCIBILITY", Invincibility());
     ToggleRow("INFINITE AMMO", InfiniteAmmo());
+
+    Section("HUD");
+    ToggleRow("WIDESCREEN HUD", WidescreenHud());
 
     Section("LEVELS");
     for (const auto& level : aLevels)
@@ -685,12 +697,14 @@ static void DrawTabs()
         {
             ImGui::SetNextItemWidth(fTabW);
             const auto nFlags = bSet && i == nPage ? ImGuiTabItemFlags_SetSelected : 0;
+            ImGui::PushStyleColor(ImGuiCol_Text, i == nPage ? LitText : Text);
             if (ImGui::BeginTabItem(aPages[i].szTitle, nullptr, nFlags))
             {
                 if (!bSet)
                     nPage = i;
                 ImGui::EndTabItem();
             }
+            ImGui::PopStyleColor();
         }
 
         ImGui::EndTabBar();
