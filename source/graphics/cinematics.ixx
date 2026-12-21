@@ -32,6 +32,38 @@ static constexpr GameAddresses kUOMP
 
 static const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
 
+// The RoQ player keeps the last video's target frame. It is only worked out again if the clock ticks while
+// the header loads, so on a fast PC the next video races to that frame and ends at once.
+namespace roq
+{
+    struct Addresses
+    {
+        uintptr_t nInit;            // RoQ_init setting the read position, the video's offset in ECX
+        uint8_t bInit[6];
+        uintptr_t nTargetFrame;
+    };
+
+    constexpr Addresses kBase{ 0x00406E2B, { 0xC7, 0x81, 0xF8, 0xA5, 0x86, 0x00 }, 0x0086A5F4 };
+    constexpr Addresses kUO{ 0x004075A9, { 0xC7, 0x81, 0xA8, 0x76, 0x87, 0x00 }, 0x008776A4 };
+    constexpr Addresses kBaseMP{ 0x0040792B, { 0xC7, 0x81, 0xA8, 0x92, 0x8B, 0x00 }, 0x008B92A4 };
+    constexpr Addresses kUOMP{ 0x00407F69, { 0xC7, 0x81, 0x48, 0xB6, 0x8C, 0x00 }, 0x008CB644 };
+
+    const auto& g = ForGame(kBase, kUO, kBaseMP, kUOMP);
+}
+
+static SafetyHookMid RoqInitHook{};
+
+static void RoqInit_Hook(SafetyHookContext& ctx)
+{
+    *reinterpret_cast<int32_t*>(roq::g.nTargetFrame + ctx.ecx) = 0;
+}
+
+static void HookRoqInit()
+{
+    if (WaitForCode(roq::g.nInit, roq::g.bInit))
+        RoqInitHook = safetyhook::create_mid(roq::g.nInit, RoqInit_Hook);
+}
+
 // United Offensive's videos are Bink and play at full volume: the exe never calls BinkSetVolume. The
 // menu's volume is set as each video starts. Single player only.
 namespace bink
@@ -90,6 +122,7 @@ public:
         PavlovFix::onInitEvent() += []()
         {
             std::thread(PatchSideClear).detach();
+            std::thread(HookRoqInit).detach();
             if (IsUnitedOffensive() && !IsMultiplayer())
                 std::thread(HookVideoStart).detach();
         };

@@ -11,6 +11,12 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   <img width="3840" height="2160" alt="202610~1" src="https://github.com/user-attachments/assets/f76143df-77e0-4496-bd0b-c6f88b543401" />
 
 
+> [!NOTE]
+> Linux / Steam Deck will need the following command to launch the game:
+```
+WINEDLLOVERRIDES="winmm,dsound=n,b" %command%
+```
+
 ## Features
 
 ### Display
@@ -146,6 +152,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - Fixed an issue where the screen was zoomed in at high DPI scaling.
 - Fixed an issue where the game rendered at half brightness.
 - Fixed an issue where HDR was disabled when launching the game.
+- Fixed an issue where intro videos were skipped on fast PCs.
 - Fixed an issue where United Offensive's videos ignored the volume slider.
 - Fixed an issue where Alt+Tab didn't work in fullscreen.
 - Fixed an issue where closing the game through Steam left it running in the background.
