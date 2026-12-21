@@ -44,7 +44,7 @@ workspace "CODPavlovFix"
       revision = math.min(tonumber(t[4]), 65535)
    end
 
-   local nRelease = 1
+   local nRelease = 2
    local szVersion = _OPTIONS["with-version"] and ("V" .. major) or ("V" .. nRelease .. " DEV")
 
    local githash = ""
