@@ -101,6 +101,9 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
   </table>
 </div>
 
+### Audio
+- **EAX** - Restores the Creative Labs EAX sound providers in the sound options through DSOAL.
+
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
 - **Mouse 4 and Mouse 5** - The side mouse buttons can be bound in the controls menu.
