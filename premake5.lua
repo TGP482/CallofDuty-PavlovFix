@@ -139,7 +139,7 @@ workspace "CODPavlovFix"
    filter {}
 
    -- Text with accents: UTF-8 here, the game's fonts are Windows-1252.
-   filter "files:source/gameplay/achievementlist.ixx"
+   filter "files:source/gameplay/*list.ixx"
       buildoptions { "/source-charset:utf-8", "/execution-charset:.1252" }
    filter {}
 

@@ -29,9 +29,6 @@ namespace game
     constexpr uintptr_t nMissionSuccess = 0x35B00;
     constexpr uintptr_t nCinematic = 0x35B60;
 
-    constexpr uintptr_t nSyscall = 0xA4834;
-    constexpr int32_t nCvarString = 0x0B;
-
     constexpr uintptr_t nPlayer = 0x12FA80;
     constexpr size_t nEntityWeapon = 0x003;
     constexpr size_t nEntityDie = 0x1C0;
@@ -158,15 +155,6 @@ static void Unlock(std::string_view szId)
         LogWarn("Achievements: {} could not be written", file);
 }
 
-static std::string CvarText(const char* szName)
-{
-    using Syscall_t = intptr_t(__cdecl*)(intptr_t, ...);
-    char szText[256]{};
-    const auto Syscall = *reinterpret_cast<Syscall_t*>(nGame + game::nSyscall);
-    Syscall(game::nCvarString, szName, szText, sizeof(szText));
-    return szText;
-}
-
 static void AwardMission(const std::string& map)
 {
     for (const auto& [szMap, szId] : aMissionAwards)
@@ -186,19 +174,19 @@ static void AwardMission(const std::string& map)
 
 static void MissionSuccess_Hook(SafetyHookContext&)
 {
-    AwardMission(CvarText("mapname"));
+    AwardMission(GameCvarText("mapname"));
 }
 
 // Berlin ends the game with a video instead of missionSuccess.
 static void Cinematic_Hook(SafetyHookContext&)
 {
-    const auto map = CvarText("mapname");
+    const auto map = GameCvarText("mapname");
     if (map != "berlin")
         return;
 
     AwardMission(map);
     Unlock("won_the_war");
-    if (CvarText("g_gameskill") == szVeteran)
+    if (GameCvarText("g_gameskill") == szVeteran)
         Unlock("war_hero");
 }
 
@@ -243,7 +231,7 @@ static void TakeHealth_Hook(SafetyHookContext& ctx)
 // Set only by the save and load around a vid_restart, which are no doing of the player's.
 static bool IsInternalSave()
 {
-    return !CvarText("g_internalSaveGame").empty();
+    return !GameCvarText("g_internalSaveGame").empty();
 }
 
 // G_InitGame(levelTime, restart, loadGame, checksum), at its start.
@@ -259,7 +247,7 @@ static void InitGame_Hook(SafetyHookContext& ctx)
     nDeeds = 0;
     // A save from before the fix says nothing about the weapons used.
     if (bLoad)
-        nDeeds = GetPrivateProfileIntA(szSaves, CvarText("g_lastSaveGame").c_str(), HURT_WITHOUT_PISTOL,
+        nDeeds = GetPrivateProfileIntA(szSaves, GameCvarText("g_lastSaveGame").c_str(), HURT_WITHOUT_PISTOL,
             FilePath().c_str());
 }
 
@@ -267,7 +255,7 @@ static void InitGame_Hook(SafetyHookContext& ctx)
 static void SaveGameDone_Hook(SafetyHookContext& ctx)
 {
     if (ctx.eax && !IsInternalSave())
-        WritePrivateProfileStringA(szSaves, CvarText("g_lastSaveGame").c_str(), std::to_string(nDeeds).c_str(),
+        WritePrivateProfileStringA(szSaves, GameCvarText("g_lastSaveGame").c_str(), std::to_string(nDeeds).c_str(),
             FilePath().c_str());
 }
 

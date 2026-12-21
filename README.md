@@ -119,6 +119,7 @@ The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/Callo
 - **Skip Intro** - Skips the startup logo videos.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Achievements** - Implemented achievements from the Xbox 360 version.
+- **Mission Select** - Replay any mission you have reached from the main menu, on any difficulty.
 - **Alt+F4** - Added the ability to close the game via Alt+F4.
 - **Large Address Aware** - Patches the executable to increase the memory limit from 2 GB to 4 GB (may improve stability).
 

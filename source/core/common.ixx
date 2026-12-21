@@ -195,6 +195,22 @@ const T& ForGame(const T& base, const T& uo, const T& baseMp, const T& uoMp)
     return IsUnitedOffensive() ? uo : base;
 }
 
+// Asks the engine through the game dll, which has to be loaded. Single player only.
+export inline std::string GameCvarText(const char* szName)
+{
+    using Syscall_t = intptr_t(__cdecl*)(intptr_t, ...);
+    constexpr uintptr_t nSyscallBase = 0xA4834;
+    constexpr uintptr_t nSyscallUO = 0xAB8BC;
+    constexpr int32_t nCvarString = 0x0B;
+
+    const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
+    const auto nSyscall = IsUnitedOffensive() ? nSyscallUO : nSyscallBase;
+    const auto Syscall = *reinterpret_cast<Syscall_t*>(nGame + nSyscall);
+    char szText[256]{};
+    Syscall(nCvarString, szName, szText, sizeof(szText));
+    return szText;
+}
+
 export inline bool Matches(uintptr_t nAddress, const void* pBytes, size_t nLength)
 {
     return memcmp(reinterpret_cast<const void*>(nAddress), pBytes, nLength) == 0;

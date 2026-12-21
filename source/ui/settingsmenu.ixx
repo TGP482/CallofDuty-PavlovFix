@@ -11,6 +11,8 @@ import settings;
 import logging;
 import achievementlist;
 import achievements;
+import missionlist;
+import missions;
 
 // Every menu file reaches the engine's precompiler through LoadScriptFile. Ours is served from
 // memory, the stock ones are edited on the way through.
@@ -381,6 +383,18 @@ static std::string SectionItems(int32_t nShift)
     return s;
 }
 
+static void CvarSet(const std::string& szName, const std::string& szValue)
+{
+    if (const auto nUi = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll())))
+        reinterpret_cast<void(__cdecl*)(const char*, const char*)>(nUi + g.nUiCvarSet)(szName.c_str(), szValue.c_str());
+}
+
+static float CvarValue(const std::string& szName)
+{
+    const auto nUi = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
+    return nUi ? reinterpret_cast<float(__cdecl*)(const char*)>(nUi + g.nUiCvarVariableValue)(szName.c_str()) : 0.0f;
+}
+
 static bool ReplaceFirst(std::string& s, std::string_view from, std::string_view to, size_t nStart = 0)
 {
     const auto n = s.find(from, nStart);
@@ -390,13 +404,16 @@ static bool ReplaceFirst(std::string& s, std::string_view from, std::string_view
     return true;
 }
 
+static void ReplaceAll(std::string& s, std::string_view from, std::string_view to)
+{
+    for (auto n = s.find(from); n != std::string::npos; n = s.find(from, n + to.size()))
+        s.replace(n, from.size(), to);
+}
+
 static void PatchOptions(std::string& s)
 {
     // Every stock tab closes the credits page, so our pages close alongside it.
-    const std::string_view szCredits = "close options_credits;";
-    const auto szCloses = "close options_credits; " + CloseOurs();
-    for (auto n = s.find(szCredits); n != std::string::npos; n = s.find(szCredits, n + szCloses.size()))
-        s.replace(n, szCredits.size(), szCloses);
+    ReplaceAll(s, "close options_credits;", "close options_credits; " + CloseOurs());
 
     const auto nBack = s.find("\"@MENU_BACK\"");
     const auto nItem = nBack == std::string::npos ? std::string::npos : s.rfind("itemDef", nBack);
@@ -412,6 +429,145 @@ static void PatchOptions(std::string& s)
     if (!IsMultiplayer())
         ReplaceFirst(s, nShift ? "rect 400 355" : "rect 400 320", std::format("rect 400 {}", 440 + nBackShift));
     s.insert(nItem, SectionItems(nShift));
+}
+
+// Mission Select, laid out like the load game page: the list on the left, the picture on the right.
+static constexpr auto szMissionsMenu = "pavlovfix_missions";
+static constexpr auto szSkillMenu = "pavlovfix_skill";
+
+static const MissionPageText& MissionLabels()
+{
+    return MissionTexts(static_cast<size_t>(CvarValue("cl_language")));
+}
+
+static std::string PanelText(std::string_view szContent, int32_t nY, float fScale)
+{
+    return std::format("itemDef {{ name pf_text type ITEM_TYPE_TEXT {} rect 377 {} 256 16 textalign ITEM_ALIGN_LEFT textalignx 8 "
+        "textaligny 13 textscale {} forecolor .9 .9 .9 1 visible 1 decoration }}\n", szContent, nY, fScale);
+}
+
+// A locked row is disabled: greyed out, and the mouse, the arrows and the pad all pass over it.
+static std::string MissionRow(size_t nMission, const char* szName, const char* szLocked, size_t nY)
+{
+    static constexpr auto szStyle = "textalign ITEM_ALIGN_LEFT textaligny 10 textscale OPTIONS_CONTROL_TXTSCALE "
+        "style WINDOW_STYLE_EMPTY forecolor OPTIONS_CONTROL_FORECOLOR visible 1";
+    const auto szLock = std::format("cvarTest \"pf_mission_{}\" disableCvar {{ \"{}\" }}", nMission, szLocked);
+    const auto szShow = std::format("exec \"pavlovfix_show {}\";", nMission);
+
+    // The mouse runs mouseEnter, the arrow keys onFocus.
+    auto s = std::format("itemDef {{ name pf_row type ITEM_TYPE_BUTTON text \"{}\" rect 24 {} 317 12 textalignx 8 {} {} "
+        "mouseEnter {{ play \"mouse_over\"; {} }} onFocus {{ {} }} action {{ play \"mouse_click\"; open {}; }} }}\n",
+        szName, nY, szStyle, szLock, szShow, szShow, szSkillMenu);
+    s += std::format("itemDef {{ name pf_text type ITEM_TYPE_TEXT cvar \"pf_mission_{}\" rect 24 {} 317 12 textalignx 230 {} {} "
+        "decoration }}\n", nMission, nY, szStyle, szLock);
+    return s;
+}
+
+static std::string MissionsMenu()
+{
+    static constexpr size_t nFirstRowY = 100;
+    static constexpr size_t nRowStep = 12;
+    static constexpr const char* aSkills[] { "@MENU_GREENHORN", "@MENU_REGULAR", "@MENU_HARDENED", "@MENU_VETERAN" };
+
+    const auto& text = MissionLabels();
+    const auto missions = Missions();
+
+    auto s = std::format(R"(menuDef {{ name {0} fullScreen 1 rect 0 0 640 480 focusColor UI_FOCUS_COLOR disablecolor .45 .45 .45 1 soundloop ""
+onOpen {{ exec "{0}" }}
+onESC {{ open main; close {0}; }}
+#include "ui/menu_background.menu"
+itemDef {{ name pf_window rect 20 75 325 {1} style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5 backcolor 0 0 0 .6 visible 1 decoration }}
+itemDef {{ name pf_header text "{2}" type ITEM_TYPE_TEXT rect 24 78 317 18 textalign ITEM_ALIGN_LEFT textalignx 8 textaligny 13 textscale .25 style WINDOW_STYLE_FILLED backcolor 1 1 .3 .3 forecolor 1 1 1 1 visible 1 decoration }}
+itemDef {{ name pf_window rect 377 130 256 250 style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5 backcolor 0 0 0 .6 visible 1 decoration }}
+itemDef {{ name pf_picture rect 377 130 256 192 style WINDOW_STYLE_CVAR_SHADER cvar "pf_mission_picture" visible 1 decoration }}
+)", szMissionsMenu, missions.size() * nRowStep + 33, text.szTitle);
+
+    for (size_t i = 0; i < missions.size(); ++i)
+        s += MissionRow(i, missions[i].szName, text.szLocked, nFirstRowY + i * nRowStep);
+
+    s += PanelText("cvar \"pf_mission_name\"", 325, .3f);
+    for (size_t i = 0; i < std::size(aSkills); ++i)
+        s += PanelText(std::format("text \"{}\" cvarTest \"pf_mission_skill\" showCvar {{ \"{}\" }}", aSkills[i], i + 1), 341, .25f);
+    s += PanelText("text \"@MENU_ALL_CURRENT_PROGRESS_WILL_BE_LOST\" cvarTest \"cl_paused\" showCvar { \"1\" }", 359, .225f);
+
+    s += std::format("itemDef {{ name pf_back text \"@MENU_BACK\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 "
+        "rect 385 392 130 13 textalign 0 textscale .35 textalignx 0 textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL "
+        "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; open main; close {}; }} }}\n", szMissionsMenu);
+    return s + "}\n";
+}
+
+// The New Game skill popup again, going back to the missions and starting the one picked.
+static std::string SkillMenu(const std::string& s)
+{
+    const auto nOpen = s.find("newgame_popmenu_");
+    if (nOpen == std::string::npos)
+        return {};
+
+    const auto szStock = s.substr(nOpen, s.find_first_of("; \r\n", nOpen) - nOpen);
+    const auto nName = s.find("\"" + szStock + "\"");
+    const auto nStart = nName == std::string::npos ? nName : s.rfind("menuDef", nName);
+    if (nStart == std::string::npos)
+        return {};
+
+    auto nEnd = nStart;
+    int32_t nDepth = 0;
+    do
+    {
+        nEnd = s.find_first_of("{}", nEnd + 1);
+        if (nEnd == std::string::npos)
+            return {};
+        nDepth += s[nEnd] == '{' ? 1 : -1;
+    } while (nDepth > 0);
+
+    auto szMenu = s.substr(nStart, nEnd + 1 - nStart);
+    const auto nMap = szMenu.find("spmap ");
+    if (nMap == std::string::npos)
+        return {};
+
+    ReplaceAll(szMenu, szMenu.substr(nMap, szMenu.find('"', nMap) - nMap), "pavlovfix_start");
+    ReplaceAll(szMenu, szStock, szSkillMenu);
+    ReplaceAll(szMenu, "open main", std::string("open ") + szMissionsMenu);
+    ReplaceAll(szMenu, "close main", std::string("close ") + szMissionsMenu);
+    return szMenu + "\n";
+}
+
+// Between New Game and Load Game, as in Call of Duty 2, with the rows closed up to keep Quit where it was.
+static void AddMissionSelect(std::string& s)
+{
+    static constexpr std::string_view szRect = "rect 385 ";
+    static constexpr int32_t nTopY = 180;
+    static constexpr int32_t nStockStep = 35;
+    static constexpr int32_t nStep = 30;
+    static constexpr int32_t nMissionRow = 2;
+
+    const auto szSkill = SkillMenu(s);
+    const auto nLoadGame = s.find("name loadgame");
+    const auto nMenuEnd = s.find("menuDef", nLoadGame);
+    const auto nClose = s.rfind('}');
+    if (szSkill.empty() || nMenuEnd == std::string::npos || !s.substr(nLoadGame, nMenuEnd - nLoadGame).contains("rect 385 250"))
+        return LogWarn("MissionSelect: unknown main.menu, left out");
+
+    s.insert(nClose, MissionsMenu() + szSkill);
+
+    for (auto n = s.find(szRect); n < nMenuEnd; n = s.find(szRect, n + 1))
+    {
+        const auto nNumber = n + szRect.size();
+        const auto nY = std::atoi(s.c_str() + nNumber);
+        if (nY < nTopY)
+            continue;
+
+        auto nRow = (nY - nTopY) / nStockStep;
+        if (nRow >= nMissionRow)
+            ++nRow;
+        // Three digits either way, so nothing after it moves.
+        s.replace(nNumber, 3, std::to_string(nTopY + nRow * nStep));
+    }
+
+    const auto szItem = std::format("itemDef {{ name missions text \"{}\" type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle 3 "
+        "rect 385 {} 170 15 textalign 0 textscale .4 textalignx 0 textaligny 14 forecolor .9 .9 .9 .9 visible 1 textfont UI_FONT_NORMAL "
+        "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; open {}; close main; }} }}\n",
+        MissionLabels().szTitle, nTopY + nMissionRow * nStep, szMissionsMenu);
+    s.insert(s.rfind("itemDef", nLoadGame), szItem);
 }
 
 static bool PatchStock(const char* szName, std::string& s)
@@ -437,6 +593,8 @@ static bool PatchStock(const char* szName, std::string& s)
             return false;
         s.insert(n + szAnchor.size(), "\nitemDef { name pf_watermark rect 10 472 0 0 visible 1 decoration type 1 text \"Pavlov Fix "
             rsc_Version "\" textscale .23 textalign ITEM_ALIGN_LEFT textalignx 0 textaligny 0 }\n");
+        if (!IsMultiplayer())
+            AddMissionSelect(s);
         return true;
     }
 
@@ -494,18 +652,6 @@ static void* __cdecl LoadScriptFile_Hook(const char* szName)
 
     FreeScript(pScript);
     return ScriptFromText(text, szName);
-}
-
-static void CvarSet(const std::string& szName, const std::string& szValue)
-{
-    if (const auto nUi = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll())))
-        reinterpret_cast<void(__cdecl*)(const char*, const char*)>(nUi + g.nUiCvarSet)(szName.c_str(), szValue.c_str());
-}
-
-static float CvarValue(const std::string& szName)
-{
-    const auto nUi = reinterpret_cast<uintptr_t>(GetModuleHandleW(UiDll()));
-    return nUi ? reinterpret_cast<float(__cdecl*)(const char*)>(nUi + g.nUiCvarVariableValue)(szName.c_str()) : 0.0f;
 }
 
 static const Row* FindLongRow(std::string_view cvar)
@@ -587,6 +733,32 @@ static void ShowAchievements()
     CvarSet("pf_achievements", std::format("{} / {} ({}%)", nUnlocked, aAchievements.size(), nPercent));
 }
 
+static size_t nMission = 0;
+
+static void ShowMission(size_t nShown)
+{
+    nMission = nShown;
+    const auto& mission = Missions()[nMission];
+    CvarSet("pf_mission_name", mission.szName);
+    CvarSet("pf_mission_picture", std::format("levelshots/autosave/autosave_{}start", mission.szMap));
+    CvarSet("pf_mission_skill", std::to_string(CompletedSkill(nMission)));
+}
+
+static void ShowMissions()
+{
+    const auto& text = MissionLabels();
+    const auto missions = Missions();
+    const auto nUnlocked = UnlockedMissions();
+    for (size_t i = 0; i < missions.size(); ++i)
+    {
+        const auto bCompleted = CompletedSkill(i) != nNotCompleted;
+        const auto szUnlocked = bCompleted ? text.szCompleted : "";
+        CvarSet(std::format("pf_mission_{}", i), i < nUnlocked ? szUnlocked : text.szLocked);
+    }
+
+    ShowMission(nMission);
+}
+
 static void Save()
 {
     std::map<std::string, std::string> changes;
@@ -637,6 +809,19 @@ static void __cdecl CbufExecuteText_Hook(int32_t nWhen, const char* szText)
     {
         ResetAchievements();
         return ShowAchievements();
+    }
+
+    if (szText && !strncmp(szText, szMissionsMenu, 18))
+        return ShowMissions();
+
+    if (szText && !strncmp(szText, "pavlovfix_show ", 15))
+        return ShowMission(std::atoi(szText + 15));
+
+    if (szText && !strncmp(szText, "pavlovfix_start", 15))
+    {
+        const auto& mission = Missions()[nMission];
+        const auto szStart = std::format("spmap {}\n", mission.szBriefing ? mission.szBriefing : mission.szMap);
+        return CbufExecuteTextHook.ccall<void>(nWhen, szStart.c_str());
     }
 
     CbufExecuteTextHook.ccall<void>(nWhen, szText);
