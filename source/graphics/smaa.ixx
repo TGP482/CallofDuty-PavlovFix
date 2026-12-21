@@ -380,7 +380,7 @@ export void ApplySmaa(GLuint nFrame, GLsizei nW, GLsizei nH)
     glBindFramebuffer(nFramebuffer, nFrame);
     glPopAttrib();
 
-    Bind(2, 0);
+    Bind(2, pBound[2]);
     Bind(1, pBound[1]);
     Bind(0, pBound[0]);
     glActiveTexture(nTexture0 + nActive);
