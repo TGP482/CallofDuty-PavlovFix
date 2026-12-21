@@ -98,6 +98,8 @@ static SafetyHookInline CreateWindowHook{};
 static SafetyHookInline EndFrameHook{};
 static SafetyHookInline DrawBufferHook{};
 static SafetyHookInline ReadBufferHook{};
+static SafetyHookInline ReadPixelsHook{};
+static SafetyHookInline CopyTexSubImageHook{};
 
 static fnGen glGenFramebuffers{};
 static fnGen glGenRenderbuffers{};
@@ -122,6 +124,7 @@ static GLuint nColor = 0;
 static GLuint nDepth = 0;
 static GLuint nResolveFrame = 0;
 static GLuint nResolveColor = 0;
+static GLuint nResolveDepth = 0;
 static int32_t nRenderX = 0;
 static int32_t nRenderY = 0;
 static int32_t nSamples = 0;
@@ -163,7 +166,7 @@ static bool Load()
 
 static void Forget()
 {
-    nFrame = nResolveFrame = nColor = nDepth = nResolveColor = 0;
+    nFrame = nResolveFrame = nColor = nDepth = nResolveColor = nResolveDepth = 0;
     bActive = false;
     bBound = false;
 }
@@ -184,6 +187,8 @@ static void Destroy()
         glDeleteRenderbuffers(1, &nDepth);
     if (glDeleteRenderbuffers && nResolveColor)
         glDeleteRenderbuffers(1, &nResolveColor);
+    if (glDeleteRenderbuffers && nResolveDepth)
+        glDeleteRenderbuffers(1, &nResolveDepth);
 
     Forget();
 }
@@ -217,7 +222,7 @@ static bool Build(int32_t nX, int32_t nY)
 
     auto bOk = glCheckFramebufferStatus(nFramebuffer) == nFramebufferComplete;
 
-    // A multisampled frame cannot be scaled straight into the window, it resolves into this first.
+    // A multisampled frame can neither be scaled into the window nor read back, it resolves into this first.
     if (bOk && nSamples > 1)
     {
         glGenFramebuffers(1, &nResolveFrame);
@@ -226,6 +231,10 @@ static bool Build(int32_t nX, int32_t nY)
         glBindRenderbuffer(nRenderbuffer, nResolveColor);
         glRenderbufferStorage(nRenderbuffer, nRGBA8, nX, nY);
         glFramebufferRenderbuffer(nFramebuffer, nColorAttachment0, nRenderbuffer, nResolveColor);
+        glGenRenderbuffers(1, &nResolveDepth);
+        glBindRenderbuffer(nRenderbuffer, nResolveDepth);
+        glRenderbufferStorage(nRenderbuffer, nDepth24Stencil8, nX, nY);
+        glFramebufferRenderbuffer(nFramebuffer, nDepthStencilAttach, nRenderbuffer, nResolveDepth);
 
         bOk = glCheckFramebufferStatus(nFramebuffer) == nFramebufferComplete;
     }
@@ -342,6 +351,46 @@ static void APIENTRY DrawBuffer_Hook(GLenum nBuffer)
 static void APIENTRY ReadBuffer_Hook(GLenum nBuffer)
 {
     ReadBufferHook.stdcall<void>(Translate(nBuffer));
+}
+
+// The engine reads the scene for the sun's visibility, screenshots and the shellshock blur.
+template<class F>
+static void ReadScene(GLint nX, GLint nY, GLsizei nW, GLsizei nH, GLbitfield nMask, F read)
+{
+    if (!bBound || nSamples < 2)
+        return read();
+
+    const auto bScissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (bScissor)
+        glDisable(GL_SCISSOR_TEST);
+
+    glBindFramebuffer(nDrawFramebuffer, nResolveFrame);
+    glBlitFramebuffer(nX, nY, nX + nW, nY + nH, nX, nY, nX + nW, nY + nH, nMask, GL_NEAREST);
+    glBindFramebuffer(nReadFramebuffer, nResolveFrame);
+    read();
+    glBindFramebuffer(nFramebuffer, nFrame);
+
+    if (bScissor)
+        glEnable(GL_SCISSOR_TEST);
+}
+
+static void APIENTRY ReadPixels_Hook(GLint nX, GLint nY, GLsizei nW, GLsizei nH, GLenum nFormat, GLenum nType,
+    void* pData)
+{
+    const GLbitfield nMask = nFormat == GL_DEPTH_COMPONENT ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT;
+    ReadScene(nX, nY, nW, nH, nMask, [&]()
+    {
+        ReadPixelsHook.stdcall<void>(nX, nY, nW, nH, nFormat, nType, pData);
+    });
+}
+
+static void APIENTRY CopyTexSubImage_Hook(GLenum nTarget, GLint nLevel, GLint nToX, GLint nToY, GLint nX, GLint nY,
+    GLsizei nW, GLsizei nH)
+{
+    ReadScene(nX, nY, nW, nH, GL_COLOR_BUFFER_BIT, [&]()
+    {
+        CopyTexSubImageHook.stdcall<void>(nTarget, nLevel, nToX, nToY, nX, nY, nW, nH);
+    });
 }
 
 // Runs on the way back out of the engine's window code, with the context current.
@@ -481,11 +530,15 @@ public:
                 const auto hOpenGL = GetModuleHandleW(L"opengl32.dll");
                 const auto pDraw = hOpenGL ? GetProcAddress(hOpenGL, "glDrawBuffer") : nullptr;
                 const auto pRead = hOpenGL ? GetProcAddress(hOpenGL, "glReadBuffer") : nullptr;
+                const auto pPixels = hOpenGL ? GetProcAddress(hOpenGL, "glReadPixels") : nullptr;
+                const auto pCopy = hOpenGL ? GetProcAddress(hOpenGL, "glCopyTexSubImage2D") : nullptr;
 
-                if (pDraw && pRead)
+                if (pDraw && pRead && pPixels && pCopy)
                 {
                     DrawBufferHook = safetyhook::create_inline(pDraw, DrawBuffer_Hook);
                     ReadBufferHook = safetyhook::create_inline(pRead, ReadBuffer_Hook);
+                    ReadPixelsHook = safetyhook::create_inline(pPixels, ReadPixels_Hook);
+                    CopyTexSubImageHook = safetyhook::create_inline(pCopy, CopyTexSubImage_Hook);
                 }
             });
 
